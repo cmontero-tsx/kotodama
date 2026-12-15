@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" href="/pwa/seal.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/pwa/seal-180.png" />
+    <link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials" />
+    <meta name="theme-color" content="#12110f" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Kotodama" />
+    <meta name="description" content="Kotodama 言霊: a personal dōjō for Genki lessons" />
+    <title>Kotodama 言霊</title>
+    <script>
+      // Pick the theme before first paint to avoid a flash
+      try {
+        const t = JSON.parse(localStorage.getItem('kotodama-progress-v1') || '{}')?.settings?.theme || 'auto'
+        const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        document.querySelector('meta[name=theme-color]').content = dark ? '#12110f' : '#efe8dc'
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

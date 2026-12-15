@@ -1,0 +1,35 @@
+{
+  "name": "kotodama",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
+    "deploy": "vite build && wrangler deploy --secrets-file .secrets.env",
+    "check:content": "tsx scripts/check-content.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/cormorant-garamond": "^5.3.1",
+    "@fontsource-variable/eb-garamond": "^5.3.1",
+    "@fontsource/shippori-mincho": "^5.3.1",
+    "@fontsource/yuji-syuku": "^5.3.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "wanakana": "^5.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jose": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.1"
+  }
+}

@@ -1,0 +1,173 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme inline {
+  --font-display: 'Cormorant Garamond Variable', 'Shippori Mincho', serif;
+  --font-serif: 'EB Garamond Variable', 'Shippori Mincho', Georgia, serif;
+  --font-jp: 'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', serif;
+  --font-brush: 'Yuji Syuku', 'Shippori Mincho', serif;
+
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-crimson: var(--crimson);
+  --color-moss: var(--moss);
+  --color-ochre: var(--ochre);
+
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-shake: shake 0.4s ease-in-out;
+  --animate-fade: fade 0.4s ease-out both;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+@keyframes draw {
+  from { stroke-dashoffset: var(--len, 1000); }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes fall {
+  from { transform: translate3d(0, -12vh, 0); }
+  to { transform: translate3d(0, 112vh, 0); }
+}
+@keyframes sway {
+  0%, 100% { transform: translateX(-28px) rotate(-35deg); }
+  50% { transform: translateX(28px) rotate(40deg); }
+}
+@keyframes drift {
+  from { transform: translateX(-4%); }
+  to { transform: translateX(4%); }
+}
+
+:root {
+  --paper: #efe8dc;
+  --card: #f7f2e8;
+  --ink: #1d1a16;
+  --ink-2: #4a433a;
+  --mute: #847968;
+  --line: rgb(29 26 22 / 0.14);
+  --crimson: #9a2a2a;
+  --moss: #4d5c2e;
+  --ochre: #9b7a3a;
+  --grain-opacity: 0.55;
+  --grain-blend: multiply;
+  color-scheme: light;
+}
+[data-theme='dark'] {
+  --paper: #12110f;
+  --card: #1b1916;
+  --ink: #e9e2d4;
+  --ink-2: #c2b8a6;
+  --mute: #8d8373;
+  --line: rgb(233 226 212 / 0.12);
+  --crimson: #c9483f;
+  --moss: #93a35c;
+  --ochre: #c9a45c;
+  --grain-opacity: 0.35;
+  --grain-blend: screen;
+  color-scheme: dark;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  background: var(--paper);
+}
+body {
+  @apply min-h-dvh bg-paper font-serif text-[17px] leading-relaxed text-ink antialiased;
+  background-image: radial-gradient(ellipse at 50% -10%, transparent 40%, rgb(0 0 0 / 0.06) 100%);
+  background-attachment: fixed;
+}
+/* Washi paper: fine grain + long fibers, generated with SVG turbulence */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: var(--grain-blend);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0122 0.1' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.28 0 0 0 0.8 -0.4'/%3E%3C/filter%3E%3Crect width='900' height='900' filter='url(%23f)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.25 0 0 0 0 0.2 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+.blank {
+  display: inline-block;
+  width: 2.4em;
+  height: 0.9em;
+  margin: 0 0.2em;
+  border-bottom: 2px solid var(--crimson);
+}
+rt {
+  font-size: 0.5em;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  transition: opacity 0.2s;
+  user-select: none;
+}
+rt.hide {
+  opacity: 0;
+}
+.ja {
+  font-family: var(--font-jp);
+  line-height: 2.05;
+  font-feature-settings: 'palt' 0;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--crimson) 25%, transparent);
+}
+
+@utility card {
+  @apply rounded-[3px] border border-line bg-card shadow-[0_1px_0_rgb(0_0_0/0.03),0_12px_28px_-18px_rgb(0_0_0/0.35)];
+}
+@utility btn {
+  @apply inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[3px] px-5 font-display text-lg font-semibold tracking-wide transition select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
+}
+@utility btn-ink {
+  @apply bg-ink text-paper hover:bg-ink/90;
+}
+@utility btn-crimson {
+  @apply bg-crimson text-[#f7f2e8] hover:brightness-110;
+}
+@utility btn-ghost {
+  @apply border border-line bg-card/60 text-ink hover:border-ink/40;
+}
+@utility eyebrow {
+  @apply font-display text-[0.8rem] font-semibold tracking-[0.22em] text-mute uppercase;
+}
+@utility chip {
+  @apply inline-flex items-center rounded-full border border-line px-2.5 py-0.5 font-serif text-xs text-ink-2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

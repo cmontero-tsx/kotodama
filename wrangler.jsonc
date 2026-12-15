@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kotodama",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  // Preview URLs would bypass the Cloudflare Access app on the workers.dev hostname
+  "preview_urls": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "kotodama", "database_id": "1ad37248-529a-4417-a686-ef8a722d1ef1" }]
+  // ACCESS_TEAM_DOMAIN and ACCESS_AUD are secrets, uploaded from .secrets.env on deploy (see README)
+}
