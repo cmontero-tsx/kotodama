@@ -28,7 +28,7 @@ export function Home() {
   const { p } = useProgress()
   const days = streak(p.days)
   const today = p.days[dayKey()] ?? 0
-  const current = useStudyPlan().lesson
+  const plan = useStudyPlan()
   const [hello, helloEn] = greeting()
 
   return (
@@ -43,7 +43,7 @@ export function Home() {
         </div>
       </section>
 
-      <StudyPlan />
+      <StudyPlan plan={plan} />
 
       <section className="grid grid-cols-3 gap-3 text-center">
         <Stat value={days} label="day streak" glyph="連" />
@@ -55,7 +55,7 @@ export function Home() {
         <p className="eyebrow mb-3">{lessons.length > 1 ? 'Lessons' : 'Your lesson'}</p>
         <div className="space-y-3">
           {lessons.map((L) => (
-            <LessonCard key={L.id} L={L} current={L === current} />
+            <LessonCard key={L.id} L={L} current={L === plan.lesson} />
           ))}
         </div>
       </section>

@@ -350,11 +350,14 @@ export interface Picked {
   tasks: Task[]
   /** new cards left out because today's new-card limit was reached */
   capped: number
+  /** new cards that wait for their grammar point to be opened */
+  gated: number
 }
 
 /**
  * Due cards first, then new cards in list (textbook) order, then the weakest. One variant per card.
  * New core cards are limited by `newLeft`; new grammar cards wait until their point has been opened.
+ * Balanced (Mixed) sessions spread due cards, new cards and the rest across skills by MIX.
  */
 export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptions = {}, now = Date.now()): Picked {
   const { newLeft = Infinity, read, balance } = opts
@@ -366,9 +369,13 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
   })
   const unseen = cards.filter((x) => x.tracked && !x.c).length
   let order = 0
+  let gated = 0
   const cands: { key: string; score: number; due: boolean; isNew: boolean; skill: Skill }[] = []
   for (const { key, vs, tracked, c } of cards) {
-    if (!c && read && vs[0].gate?.some((g) => !read[g])) continue
+    if (!c && read && vs[0].gate?.some((g) => !read[g])) {
+      gated += tracked ? 1 : 0
+      continue
+    }
     // due first; then new cards in list (textbook) order, with untracked practice cards mixed in at random; then the rest
     const due = !!c && c.d <= now
     const score = due ? Math.random() * 0.9 : !tracked ? 1 + Math.random() * 0.9 : !c ? 1 + (order++ / unseen) * 0.9 : 2 + c.s / 10 + Math.random() * 0.9
@@ -378,28 +385,44 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
   const out = new Set<string>()
   const count: Partial<Record<Skill, number>> = {}
   let fresh = 0
-  const take = (pool: typeof cands, quota?: (s: Skill) => number) => {
+  const add = (c: (typeof cands)[number]) => {
+    out.add(c.key)
+    count[c.skill] = (count[c.skill] ?? 0) + 1
+    if (c.isNew) fresh++
+  }
+  const take = (pool: typeof cands, balanced: boolean) => {
     for (const c of pool) {
       if (out.size >= n) return
-      if (out.has(c.key)) continue
-      if (quota && (count[c.skill] ?? 0) >= quota(c.skill)) continue
-      if (c.isNew && fresh >= newLeft) continue
-      out.add(c.key)
-      count[c.skill] = (count[c.skill] ?? 0) + 1
-      if (c.isNew) fresh++
+      if (out.has(c.key) || (c.isNew && fresh >= newLeft)) continue
+      if (balanced && (count[c.skill] ?? 0) >= mixedQuota(c.skill, n)) continue
+      add(c)
     }
   }
   // Due cards always come first; balancing only decides which of them, and then what fills the rest
-  const quota = balance ? (s: Skill) => mixedQuota(s, n) : undefined
   const due = cands.filter((c) => c.due)
-  for (const pool of [due, cands]) {
-    if (quota) take(pool, quota)
-    take(pool)
+  if (balance) take(due, true)
+  take(due, false)
+  if (balance) {
+    // New cards next, each to the skill furthest below its MIX share that has any left (textbook order within a skill).
+    // Otherwise new vocab, first in textbook order, would use up the day's new cards before any grammar.
+    const queues = new Map<Skill, typeof cands>()
+    for (const c of cands) if (c.isNew && !out.has(c.key)) queues.set(c.skill, [...(queues.get(c.skill) ?? []), c])
+    const freshBy: Partial<Record<Skill, number>> = {}
+    const share = (s: Skill) => (freshBy[s] ?? 0) / (MIX[s] ?? 1)
+    while (out.size < n && fresh < newLeft) {
+      const skills = [...queues.keys()].filter((s) => queues.get(s)!.length)
+      if (!skills.length) break
+      const s = skills.reduce((a, b) => (share(b) < share(a) ? b : a))
+      add(queues.get(s)!.shift()!)
+      freshBy[s] = (freshBy[s] ?? 0) + 1
+    }
+    take(cands, true)
   }
+  take(cands, false)
   // New cards the daily limit held back (offered as "Learn more now")
   const capped = fresh >= newLeft ? cands.filter((c) => c.isNew && !out.has(c.key)).length : 0
   const pick = (vs: Task[]) => weighted(vs.some((t) => t.tier !== 'practice') ? vs.filter((t) => t.tier !== 'practice') : vs)
-  return { tasks: shuffle([...out].map((key) => pick(groups.get(key)!))), capped }
+  return { tasks: shuffle([...out].map((key) => pick(groups.get(key)!))), capped, gated }
 }
 
 /** Due core cards, oldest first, each shown with a random graded variant. */

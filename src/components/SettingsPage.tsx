@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useStudyPlan } from '../lib/hooks'
+import { READY } from '../lib/plan'
 import { useProgress } from '../lib/progress'
 import { pickVoice, speak, useJaVoices } from '../lib/speech'
 import { knownKanji } from '../lib/wanikani'
@@ -86,7 +87,7 @@ export function SettingsPage() {
           <input type="range" min={5} max={40} value={s.newPerDay} onChange={(e) => setSettings({ newPerDay: +e.target.value })} className="w-full accent-[var(--crimson)]" />
           <span className="text-sm text-mute">
             Shared by every practice mode. Reviews aren’t limited, and “Learn more now” lifts it for a session.
-            {plan.ready.days > 0 && ` At this pace, Lesson ${plan.lesson.number} is about ${plan.ready.days} study ${plan.ready.days === 1 ? 'day' : 'days'} from 90% started.`} More new cards a day means more reviews a few days later.
+            {plan.ready.days > 0 && ` At this pace, Lesson ${plan.lesson.number} is about ${plan.ready.days} study ${plan.ready.days === 1 ? 'day' : 'days'} from ${READY.started * 100}% started.`} More new cards a day means more reviews a few days later.
           </span>
         </label>
         <label className="block">

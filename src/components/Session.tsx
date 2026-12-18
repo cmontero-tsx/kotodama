@@ -90,8 +90,8 @@ export function Session({ tasks, title, exitTo, onAgain, next: nextStep, notice 
     return (
       <div className="space-y-6 py-16 text-center">
         <p className="font-display text-2xl">Nothing to practice here right now.</p>
-        {nextStep}
         {notice}
+        {nextStep}
         <a href={exitTo} className="btn btn-ghost w-full">
           Back
         </a>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { lessons } from '../lessons'
 import type { Lesson } from '../lessons/types'
-import { readiness, studyPlan } from './plan'
+import { studyPlan } from './plan'
 import { useProgress } from './progress'
 import { dueCount, taskIndex } from './tasks'
 
@@ -17,11 +17,11 @@ export function useNow(ms = 60_000) {
   return now
 }
 
-/** Core cards due for review (optionally only those matching `only`, which must be stable) */
-export function useDue(only?: (key: string) => boolean) {
+/** Core cards due for review */
+export function useDue() {
   const { p } = useProgress()
   const now = useNow()
-  return useMemo(() => dueCount(INDEX, p, now, only), [p, now, only])
+  return useMemo(() => dueCount(INDEX, p, now), [p, now])
 }
 
 /** What to do next (see studyPlan). Without a lesson it plans for the lesson you're on. */
@@ -29,10 +29,4 @@ export function useStudyPlan(lesson?: Lesson) {
   const { p } = useProgress()
   const now = useNow()
   return useMemo(() => studyPlan(lessons, INDEX, p, now, lesson), [p, now, lesson])
-}
-
-export function useReadiness(L: Lesson) {
-  const { p } = useProgress()
-  const now = useNow()
-  return useMemo(() => readiness(L, lessons, INDEX, p, now), [L, p, now])
 }

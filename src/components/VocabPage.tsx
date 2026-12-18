@@ -98,7 +98,7 @@ export function VocabPage({ lesson: L }: { lesson: Lesson }) {
         </a>
       </div>
 
-      {plan.intro && <StudyPlan lesson={L} compact />}
+      {plan.intro && <StudyPlan plan={plan} compact />}
     </div>
   )
 }

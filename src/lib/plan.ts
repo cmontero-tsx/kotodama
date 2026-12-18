@@ -9,6 +9,8 @@ export const READY = { started: 0.9, mastery: 0.6, due: 50 }
 
 /** Set when a lesson's vocabulary page is opened (first step of a new lesson) */
 export const vocabKey = (L: Lesson) => `${L.id}:vocab`
+/** Set when you move on to a lesson: its page is opened once the lesson before it is ready */
+export const startKey = (L: Lesson) => `${L.id}:start`
 
 type Index = Map<string, Task[]>
 
@@ -19,11 +21,14 @@ export function readiness(L: Lesson, lessons: Lesson[], index: Index, p: Progres
   const due = dueCount(index, p, now, (k) => ids.some((id) => k.startsWith(id)))
   const started = m.total ? 1 - m.unseen / m.total : 0
   const toStart = Math.max(0, Math.ceil(READY.started * m.total) - (m.total - m.unseen))
+  /** grammar points opened */
+  const read = L.grammar.filter((g) => p.read[readKey(L, g.id)]).length
   return {
     started,
     mastery: m.progress,
     due,
-    ready: started >= READY.started && m.progress >= READY.mastery && due <= READY.due,
+    read,
+    ready: started >= READY.started && read === L.grammar.length && m.progress >= READY.mastery && due <= READY.due,
     /** study days until 90% of the core is started, at the current pace */
     days: Math.ceil(toStart / Math.max(1, p.settings.newPerDay)),
   }
@@ -32,20 +37,12 @@ export type Readiness = ReturnType<typeof readiness>
 
 const anyStarted = (L: Lesson, p: Progress) => lessonTasks(L).coreKeys.some((k) => p.srs[k])
 
-/**
- * The lesson you're on: the latest one you've started. Opening a lesson's pages counts as starting it once the
- * lesson before it is ready (so browsing ahead doesn't move you). Never moves you back to an earlier lesson.
- */
-export function currentLesson(lessons: Lesson[], index: Index, p: Progress, now: number) {
-  const opened = (L: Lesson) => Object.keys(p.read).some((k) => k.startsWith(L.id + ':'))
-  const started = lessons.filter(
-    (L, i) => anyStarted(L, p) || (opened(L) && (i === 0 || readiness(lessons[i - 1], lessons, index, p, now).ready)),
-  )
-  return started.at(-1) ?? lessons[0]
-}
+/** The lesson you're on: the latest one you've moved on to (see startKey) or answered a core card in */
+export const currentLesson = (lessons: Lesson[], p: Progress) => lessons.filter((L) => p.read[startKey(L)] || anyStarted(L, p)).at(-1) ?? lessons[0]
 
 export type Step =
   | { kind: 'review' }
+  | { kind: 'ahead'; current: Lesson }
   | { kind: 'next-lesson'; next: Lesson }
   | { kind: 'done' }
   | { kind: 'vocab' }
@@ -69,14 +66,23 @@ export interface Plan {
   ready: Readiness
   /** the lesson hasn't been started: show its first three steps */
   intro: boolean
+  /** opening this lesson moves you on to it: it's after yours, and the lesson before it is ready */
+  start: boolean
+  /** the Mixed drill has something to serve */
+  practice: boolean
 }
 
 /**
- * The one thing to do next, in this order: review what's due, move on when ready, stop when today's new cards are
- * used up, then work through the lesson (skim the vocabulary, read grammar points just in time, Mixed drill).
+ * The one thing to do next, in this order: review what's due, move on when ready, start a new lesson (skim the
+ * vocabulary, read the first grammar point), stop when today's new cards are used up, then read grammar points just in
+ * time and continue the Mixed drill. A lesson after yours only points back to yours until the one before it is ready.
  */
 export function studyPlan(lessons: Lesson[], index: Index, p: Progress, now: number, lesson?: Lesson): Plan {
-  const L = lesson ?? currentLesson(lessons, index, p, now)
+  const current = currentLesson(lessons, p)
+  const L = lesson ?? current
+  const prev = lessons.filter((x) => x.order < L.order).at(-1)
+  const later = L.order > current.order
+  const ahead = later && !!prev && !readiness(prev, lessons, index, p, now).ready
   const due = dueCount(index, p, now)
   const newPerDay = Math.max(1, p.settings.newPerDay)
   const newToday = introducedToday(index, p, now)
@@ -94,31 +100,36 @@ export function studyPlan(lessons: Lesson[], index: Index, p: Progress, now: num
   const avail = todo.filter((t) => unlocked(t, p.read))
   const started = todo.length < lessonTasks(L).coreKeys.length
   const point = L.grammar.find((g) => !p.read[readKey(L, g.id)])
-  // read the next point when the unlocked grammar runs short of what the next session would use
-  const grammarLeft = avail.filter((t) => t.skill === 'grammar' || t.skill === 'conj').length
-  const want = Math.min(newLeft, mixedQuota('grammar', p.settings.sessionSize) + mixedQuota('conj', p.settings.sessionSize))
+  const first = !!point && point === L.grammar[0]
+  // read the next point when unlocked grammar runs short of its share of the next session's new cards (see pickTasks),
+  // or nothing else is left to introduce
+  const grammarLeft = avail.filter((t) => t.skill === 'grammar').length
+  const short = grammarLeft < Math.max(1, mixedQuota('grammar', Math.min(p.settings.sessionSize, newLeft)))
 
   let step: Step
-  if (due > 0) step = { kind: 'review' }
+  if (ahead) step = { kind: 'ahead', current }
+  else if (due > 0) step = { kind: 'review' }
   else if (ready.ready && next) step = { kind: 'next-lesson', next }
-  else if (newLeft === 0) step = { kind: 'done' }
   else if (!started && !p.read[vocabKey(L)]) step = { kind: 'vocab' }
-  else if (point && (point === L.grammar[0] || grammarLeft < want)) {
+  else if (point && (first || (newLeft > 0 && (short || !avail.length)))) {
     const withPoint = { ...p.read, [readKey(L, point.id)]: now }
     const unlocks = todo.filter((t) => !unlocked(t, p.read) && unlocked(t, withPoint)).length
-    step = { kind: 'read', point, unlocks, first: point === L.grammar[0] }
-  } else if (avail.length) step = { kind: 'mixed', fresh: !started }
+    step = { kind: 'read', point, unlocks, first }
+  } else if (newLeft === 0) step = { kind: 'done' }
+  else if (avail.length) step = { kind: 'mixed', fresh: !started }
   else step = { kind: 'caught-up' }
 
   const to =
-    step.kind === 'review' ? '#/review'
+    step.kind === 'ahead' ? href('lesson', step.current.id)
+    : step.kind === 'review' ? '#/review'
     : step.kind === 'next-lesson' ? href('lesson', step.next.id)
     : step.kind === 'vocab' ? href('lesson', L.id, 'vocab')
     : step.kind === 'read' ? href('lesson', L.id, 'grammar', step.point.id)
     : step.kind === 'mixed' ? href('practice', L.id, 'mixed')
     : undefined
   const intro = !started && (step.kind === 'vocab' || (step.kind === 'read' && step.first) || step.kind === 'mixed')
-  return { lesson: L, step, to, due, newToday, newPerDay, unseen: todo.length, nextDue, ready, intro }
+  const practice = !ahead && (started || (newLeft > 0 && avail.length > 0))
+  return { lesson: L, step, to, due, newToday, newPerDay, unseen: todo.length, nextDue, ready, intro, start: later && !ahead, practice }
 }
 
 export function relTime(ms: number) {

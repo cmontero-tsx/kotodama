@@ -1,12 +1,12 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { lessons } from '../lessons'
 import type { Lesson } from '../lessons/types'
-import { INDEX, useReadiness, useStudyPlan } from '../lib/hooks'
-import { READY } from '../lib/plan'
+import { INDEX, useStudyPlan } from '../lib/hooks'
+import { READY, startKey, type Plan } from '../lib/plan'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { mastery } from '../lib/srs'
-import { lessonTasks, MODES, readKey, type ModeId } from '../lib/tasks'
+import { lessonTasks, MODES, readKey, type ModeId, type Task } from '../lib/tasks'
 import { ttsSupported } from '../lib/speech'
 import { BrushStroke, Enso } from './decor/Decor'
 import { kanjiNumber, useLessonStats } from './Home'
@@ -17,14 +17,19 @@ import { StudyPlan } from './StudyPlan'
 const FOCUS: ModeId[] = ['meaning', 'produce', 'reading', 'kanji', 'conj', 'cloze', 'build', 'translate']
 
 export function LessonPage({ lesson: L }: { lesson: Lesson }) {
-  const { p } = useProgress()
+  const { p, update } = useProgress()
   const s = useLessonStats(L)
   const plan = useStudyPlan(L)
   const tts = ttsSupported()
+  // opening the next lesson once yours is ready moves you on to it
+  useEffect(() => {
+    if (plan.start) update((prev) => ({ ...prev, read: { ...prev.read, [startKey(L)]: Date.now() } }))
+  }, [plan.start, L, update])
   const modeKeys = useMemo(() => {
     const { byMode } = lessonTasks(L)
-    // bars count the cards a mode grades
-    const keysOf = (id: ModeId) => [...new Set(byMode[id].filter((t) => t.tier !== 'practice').map((t) => t.key))].filter((k) => INDEX.has(k))
+    // bars count the cards a mode grades: core cards (Listening has only optional ones)
+    const graded = (id: ModeId) => (id === 'listen' ? (t: Task) => t.tier !== 'practice' : (t: Task) => t.tier === 'core')
+    const keysOf = (id: ModeId) => [...new Set(byMode[id].filter(graded(id)).map((t) => t.key))].filter((k) => INDEX.has(k))
     return Object.fromEntries(MODES.map((m) => [m.id, keysOf(m.id)])) as Record<ModeId, string[]>
   }, [L])
   const mode = (id: ModeId) => MODES.find((m) => m.id === id)!
@@ -52,8 +57,8 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
       </header>
 
       <div className="space-y-4">
-        <StudyPlan lesson={L} />
-        <Readiness lesson={L} />
+        <StudyPlan plan={plan} />
+        <Readiness plan={plan} />
       </div>
 
       <section>
@@ -160,20 +165,23 @@ function ModeTile({ to, glyph, title, sub, keys, tag }: { to?: string; glyph: st
 }
 
 /** Checklist for moving on (see READY), with how long starting the cards takes at the current pace */
-function Readiness({ lesson: L }: { lesson: Lesson }) {
+function Readiness({ plan }: { plan: Plan }) {
   const { p } = useProgress()
-  const r = useReadiness(L)
+  const { lesson: L, ready: r } = plan
   const next = lessons.find((x) => x.order > L.order)
+  // round down, so a check never reads 90% while still unticked
+  const pct = (x: number) => `${Math.floor(x * 100)}%`
   const checks = [
-    { ok: r.started >= READY.started, label: `Start ${READY.started * 100}% of the core cards`, value: `${Math.round(r.started * 100)}% started` },
-    { ok: r.mastery >= READY.mastery, label: `Reach ${READY.mastery * 100}% mastery`, value: `${Math.round(r.mastery * 100)}%` },
+    { ok: r.started >= READY.started, label: `Start ${pct(READY.started)} of the core cards`, value: `${pct(r.started)} started` },
+    { ok: r.read === L.grammar.length, label: 'Read every grammar point', value: `${r.read} / ${L.grammar.length}` },
+    { ok: r.mastery >= READY.mastery, label: `Reach ${pct(READY.mastery)} mastery`, value: pct(r.mastery) },
     { ok: r.due <= READY.due, label: `Keep reviews at ${READY.due} or fewer`, value: `${r.due} due` },
   ]
   return (
     <section className={`card px-4 py-3.5 ${r.ready ? 'border-moss/50' : ''}`}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="font-display text-lg font-semibold">{r.ready ? 'Ready for the next lesson' : 'Before the next lesson'}</p>
-        {r.ready && next && (
+        {r.ready && next && plan.step.kind !== 'next-lesson' && (
           <a href={href('lesson', next.id)} className="font-display text-moss hover:underline">
             Lesson {next.number} ›
           </a>
@@ -190,7 +198,7 @@ function Readiness({ lesson: L }: { lesson: Lesson }) {
       </ul>
       {r.days > 0 && (
         <p className="mt-2 text-sm text-ink-2">
-          About {r.days} study {r.days === 1 ? 'day' : 'days'} to start {READY.started * 100}% at {p.settings.newPerDay} new cards a day.{' '}
+          About {r.days} study {r.days === 1 ? 'day' : 'days'} to start {pct(READY.started)} at {p.settings.newPerDay} new cards a day.{' '}
           <a href="#/settings" className="whitespace-nowrap underline underline-offset-2 hover:text-crimson">
             Change pace
           </a>

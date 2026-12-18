@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Lesson } from '../lessons/types'
 import { speechText } from '../lib/furigana'
+import { useStudyPlan } from '../lib/hooks'
 import { useProgress } from '../lib/progress'
 import { readKey as pointReadKey } from '../lib/tasks'
 import { href } from '../lib/router'
@@ -10,6 +11,7 @@ import { StudyPlan } from './StudyPlan'
 
 export function GrammarPage({ lesson: L, id }: { lesson: Lesson; id: string }) {
   const { p, update } = useProgress()
+  const plan = useStudyPlan(L)
   const i = L.grammar.findIndex((g) => g.id === id)
   const g = L.grammar[i]
   const [showEn, setShowEn] = useState(false)
@@ -106,12 +108,12 @@ export function GrammarPage({ lesson: L, id }: { lesson: Lesson; id: string }) {
 
       <div className="space-y-3">
         <p className="text-ink-2">
-          This point’s cards now come up in your Mixed drill, in textbook order.{' '}
+          The Mixed drill brings in this point’s cards in textbook order.{' '}
           <a href={href('practice', L.id, `g-${g.id}`)} className="whitespace-nowrap underline underline-offset-2 hover:text-crimson">
             Practice just this point
           </a>
         </p>
-        <StudyPlan lesson={L} compact />
+        <StudyPlan plan={plan} compact />
       </div>
 
       <nav className="grid grid-cols-2 gap-3">

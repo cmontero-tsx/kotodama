@@ -5,6 +5,8 @@ const D = 24 * H
 /** Wait before the next review, by stage (1–8). Stage 9 = burned (never due again). */
 export const INTERVALS = [0, 4 * H, 8 * H, D, 3 * D, 7 * D, 14 * D, 30 * D, 120 * D]
 export const MAX_STAGE = 9
+/** A miss comes back for review after a short break, not straight after the session that already re-asked it */
+const RELEARN = 10 * 60_000
 
 export const RANKS = [
   { name: '見習', en: 'Novice', from: 1 },
@@ -19,7 +21,7 @@ export const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA')
 
 /**
  * Record an answer. A correct answer only advances a card that is new or due, so extra practice can't inflate stages.
- * A wrong answer drops the card back and makes it due right away (it joins the review queue).
+ * A wrong answer drops the card back and makes it due again in RELEARN (it joins the review queue).
  */
 export function recordAnswer(p: Progress, key: string, correct: boolean, now = Date.now()): Progress {
   const old: Card | undefined = p.srs[key]
@@ -30,7 +32,7 @@ export function recordAnswer(p: Progress, key: string, correct: boolean, now = D
     card = { s, d: advance ? (s >= MAX_STAGE ? Infinity : now + INTERVALS[s]) : old.d, r: (old?.r ?? 0) + 1, w: old?.w ?? 0, t: now }
   } else {
     const s = old ? Math.max(1, old.s - (old.s >= 5 ? 2 : 1)) : 1
-    card = { s, d: now, r: old?.r ?? 0, w: (old?.w ?? 0) + 1, t: now }
+    card = { s, d: now + RELEARN, r: old?.r ?? 0, w: (old?.w ?? 0) + 1, t: now }
   }
   if (card.d === Infinity) card.d = 8.64e15 // JSON-safe "never"
   const f = old ? old.f : now
