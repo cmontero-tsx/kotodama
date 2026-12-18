@@ -1,32 +1,36 @@
 import { useMemo } from 'react'
 import { lessons } from '../lessons'
 import type { Lesson } from '../lessons/types'
-import { INDEX, useDue } from '../lib/hooks'
+import { INDEX, useReadiness, useStudyPlan } from '../lib/hooks'
+import { READY } from '../lib/plan'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { mastery } from '../lib/srs'
-import { lessonTasks, MODES, type ModeId } from '../lib/tasks'
+import { lessonTasks, MODES, readKey, type ModeId } from '../lib/tasks'
 import { ttsSupported } from '../lib/speech'
 import { BrushStroke, Enso } from './decor/Decor'
 import { kanjiNumber, useLessonStats } from './Home'
 import { Ja } from './Ja'
+import { StudyPlan } from './StudyPlan'
+
+/** Single-skill modes: for weak spots (Mixed covers all of them) */
+const FOCUS: ModeId[] = ['meaning', 'produce', 'reading', 'kanji', 'conj', 'cloze', 'build', 'translate']
 
 export function LessonPage({ lesson: L }: { lesson: Lesson }) {
   const { p } = useProgress()
   const s = useLessonStats(L)
+  const plan = useStudyPlan(L)
   const tts = ttsSupported()
-  const { modeKeys, graded, coreKeys } = useMemo(() => {
-    const { byMode, coreKeys } = lessonTasks(L)
-    // Bars count the cards a mode grades. Flashcard modes grade nothing, so they show the cards they help with.
-    const gradedTasks = (id: ModeId) => byMode[id].filter((t) => t.tier !== 'practice')
-    const keysOf = (id: ModeId) => [...new Set((gradedTasks(id).length ? gradedTasks(id) : byMode[id]).map((t) => t.key))].filter((k) => INDEX.has(k))
-    return {
-      modeKeys: Object.fromEntries(MODES.map((m) => [m.id, keysOf(m.id)])),
-      graded: Object.fromEntries(MODES.map((m) => [m.id, gradedTasks(m.id).length > 0])),
-      coreKeys,
-    }
+  const modeKeys = useMemo(() => {
+    const { byMode } = lessonTasks(L)
+    // bars count the cards a mode grades
+    const keysOf = (id: ModeId) => [...new Set(byMode[id].filter((t) => t.tier !== 'practice').map((t) => t.key))].filter((k) => INDEX.has(k))
+    return Object.fromEntries(MODES.map((m) => [m.id, keysOf(m.id)])) as Record<ModeId, string[]>
   }, [L])
+  const mode = (id: ModeId) => MODES.find((m) => m.id === id)!
   const coreCount = L.vocab.filter((v) => !L.vocabSets.find((x) => x.id === v.set)?.extra).length
+  const upNext = plan.step.kind === 'read' ? plan.step.point.id : undefined
+
   return (
     <div className="space-y-10 pt-6">
       <header className="flex items-center gap-5">
@@ -47,24 +51,29 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
         </Enso>
       </header>
 
-      <Readiness lesson={L} keys={coreKeys} />
+      <div className="space-y-4">
+        <StudyPlan lesson={L} />
+        <Readiness lesson={L} />
+      </div>
 
       <section>
-        <SectionTitle glyph="学" title="Study" sub="Read first, then drill" />
+        <SectionTitle glyph="学" title="Reference" sub="Read each grammar point when the plan asks: opening it adds its cards to your Mixed drill." />
         <div className="space-y-2.5">
-          {L.grammar.map((g, i) => {
-            const read = !!p.read[`${L.id}:g:${g.id}`]
-            return (
-              <a key={g.id} href={href('lesson', L.id, 'grammar', g.id)} className="card flex items-center gap-4 px-4 py-3 transition hover:border-ink/40">
-                <span className="w-6 text-center font-display text-lg text-mute">{i + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-jp text-lg leading-snug">{g.title}</p>
-                  <p className="text-[0.95rem] leading-snug text-ink-2">{g.gist}</p>
-                </div>
-                {read && <span className="font-brush text-lg text-moss" title="Read">済</span>}
-              </a>
-            )
-          })}
+          {L.grammar.map((g, i) => (
+            <a key={g.id} href={href('lesson', L.id, 'grammar', g.id)} className={`card flex items-center gap-4 px-4 py-3 transition hover:border-ink/40 ${g.id === upNext ? 'border-crimson/50' : ''}`}>
+              <span className="w-6 text-center font-display text-lg text-mute">{i + 1}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-jp text-lg leading-snug">{g.title}</p>
+                <p className="text-[0.95rem] leading-snug text-ink-2">{g.gist}</p>
+              </div>
+              {g.id === upNext && <span className="font-display text-sm text-crimson">Up next</span>}
+              {p.read[readKey(L, g.id)] && (
+                <span className="font-brush text-lg text-moss" title="Read">
+                  済
+                </span>
+              )}
+            </a>
+          ))}
           <div className="grid grid-cols-2 gap-2.5">
             <a href={href('lesson', L.id, 'vocab')} className="card p-4 transition hover:border-ink/40">
               <p className="font-brush text-3xl">語彙</p>
@@ -83,64 +92,88 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
       </section>
 
       <section>
-        <SectionTitle glyph="練" title="Practice" sub="Bars show mastery: a card is mastered after ~2 weeks of correct reviews. Flashcards aren't recorded, and listening keeps its own schedule, outside Review." />
+        <SectionTitle glyph="練" title="Focus on a skill" sub="For weak spots. New cards here use the same daily allowance as the Mixed drill. Bars show mastery (about two weeks of correct reviews)." />
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {MODES.map((m) => {
-            const off = m.id === 'listen' && !tts
-            const ms = mastery(modeKeys[m.id], p.srs)
-            return (
-              <a
-                key={m.id}
-                href={off ? undefined : href('practice', L.id, m.id)}
-                className={`card group relative overflow-hidden px-4 py-3.5 transition hover:border-ink/40 ${off ? 'opacity-40' : ''}`}
-              >
-                <span className="pointer-events-none absolute -right-1 -bottom-3 font-brush text-6xl text-ink/[0.07] transition group-hover:text-crimson/20" aria-hidden>
-                  {m.glyph}
-                </span>
-                <p className="font-display text-lg leading-tight font-semibold">{m.title}</p>
-                <p className="text-sm leading-snug text-mute">{off ? 'No Japanese voice on this device' : m.sub}</p>
-                <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-line">
-                  <div className="h-full rounded-full bg-moss" style={{ width: `${ms.progress * 100}%` }} />
-                </div>
-                <p className="mt-1 text-xs text-mute tabular-nums">
-                  {Math.round(ms.progress * 100)}%
-                  {ms.unseen > 0 && ` · ${ms.unseen} new`}
-                  {graded[m.id] && ms.due > 0 && <span className="text-crimson"> · {ms.due} due</span>}
-                </p>
-              </a>
-            )
-          })}
+          {FOCUS.map((id) => (
+            <ModeTile key={id} to={href('practice', L.id, id)} {...mode(id)} keys={modeKeys[id]} />
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <SectionTitle glyph="遊" title="Additional study" sub="Outside the core: flashcards aren't recorded, and listening and useful expressions keep their own schedule, outside Review." />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {(['flash-je', 'flash-ej'] as const).map((id) => (
+            <ModeTile key={id} to={href('practice', L.id, id)} {...mode(id)} tag="Practice only" />
+          ))}
+          <ModeTile
+            to={tts ? href('practice', L.id, 'listen') : undefined}
+            {...mode('listen')}
+            sub={tts ? mode('listen').sub : 'No Japanese voice on this device'}
+            keys={modeKeys.listen}
+            tag="Separate schedule"
+          />
+          {L.vocabSets
+            .filter((set) => set.extra)
+            .map((set) => (
+              <ModeTile
+                key={set.id}
+                to={href('practice', L.id, 'meaning', set.id)}
+                glyph="句"
+                title={set.title}
+                sub="Word quiz"
+                keys={L.vocab.filter((v) => v.set === set.id).map((v) => `${L.id}:v:${v.id}:m`)}
+                tag="Separate schedule"
+              />
+            ))}
         </div>
       </section>
     </div>
   )
 }
 
-const READY = { started: 0.9, mastery: 0.6, due: 50 }
-
-/** Checklist for moving on: (nearly) every core card started, core cards ~60% mastered, review queue under control. */
-function Readiness({ lesson: L, keys }: { lesson: Lesson; keys: string[] }) {
+/** A practice mode. `keys` adds a mastery bar; `to` undefined = unavailable on this device. */
+function ModeTile({ to, glyph, title, sub, keys, tag }: { to?: string; glyph: string; title: string; sub: string; keys?: string[]; tag?: string }) {
   const { p } = useProgress()
-  // backlog from this lesson and earlier ones: optional cards and later lessons don't hold you back
-  const upTo = useMemo(() => {
-    const ids = lessons.filter((x) => x.order <= L.order).map((x) => x.id + ':')
-    return (key: string) => ids.some((id) => key.startsWith(id))
-  }, [L])
-  const due = useDue(upTo)
-  const m = mastery(keys, p.srs)
-  const started = m.total ? 1 - m.unseen / m.total : 0
+  const ms = keys && mastery(keys, p.srs)
+  return (
+    <a href={to} className={`card group relative overflow-hidden px-4 py-3.5 transition hover:border-ink/40 ${to ? '' : 'opacity-40'}`}>
+      <span className="pointer-events-none absolute -right-1 -bottom-3 font-brush text-6xl text-ink/[0.07] transition group-hover:text-crimson/20" aria-hidden>
+        {glyph}
+      </span>
+      <p className="font-display text-lg leading-tight font-semibold">{title}</p>
+      <p className="text-sm leading-snug text-mute">{sub}</p>
+      {ms && (
+        <>
+          <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-line">
+            <div className="h-full rounded-full bg-moss" style={{ width: `${ms.progress * 100}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-mute tabular-nums">
+            {Math.round(ms.progress * 100)}%{ms.unseen > 0 && ` · ${ms.unseen} new`}
+            {ms.due > 0 && <span className="text-crimson"> · {ms.due} due</span>}
+          </p>
+        </>
+      )}
+      {tag && <p className="mt-2 text-xs tracking-wide text-mute uppercase">{tag}</p>}
+    </a>
+  )
+}
+
+/** Checklist for moving on (see READY), with how long starting the cards takes at the current pace */
+function Readiness({ lesson: L }: { lesson: Lesson }) {
+  const { p } = useProgress()
+  const r = useReadiness(L)
   const next = lessons.find((x) => x.order > L.order)
   const checks = [
-    { ok: started >= READY.started, label: 'Start nearly every core card', value: `${Math.round(started * 100)}% started` },
-    { ok: m.progress >= READY.mastery, label: `Reach ${READY.mastery * 100}% on core cards`, value: `${Math.round(m.progress * 100)}%` },
-    { ok: due <= READY.due, label: `Keep your review queue under ${READY.due}`, value: `${due} due` },
+    { ok: r.started >= READY.started, label: `Start ${READY.started * 100}% of the core cards`, value: `${Math.round(r.started * 100)}% started` },
+    { ok: r.mastery >= READY.mastery, label: `Reach ${READY.mastery * 100}% mastery`, value: `${Math.round(r.mastery * 100)}%` },
+    { ok: r.due <= READY.due, label: `Keep reviews at ${READY.due} or fewer`, value: `${r.due} due` },
   ]
-  const ready = checks.every((c) => c.ok)
   return (
-    <section className={`card px-4 py-3.5 ${ready ? 'border-moss/50' : ''}`}>
+    <section className={`card px-4 py-3.5 ${r.ready ? 'border-moss/50' : ''}`}>
       <div className="flex items-baseline justify-between gap-3">
-        <p className="font-display text-lg font-semibold">{ready ? 'Ready for the next lesson' : 'Before the next lesson'}</p>
-        {ready && next && (
+        <p className="font-display text-lg font-semibold">{r.ready ? 'Ready for the next lesson' : 'Before the next lesson'}</p>
+        {r.ready && next && (
           <a href={href('lesson', next.id)} className="font-display text-moss hover:underline">
             Lesson {next.number} ›
           </a>
@@ -155,6 +188,14 @@ function Readiness({ lesson: L, keys }: { lesson: Lesson; keys: string[] }) {
           </li>
         ))}
       </ul>
+      {r.days > 0 && (
+        <p className="mt-2 text-sm text-ink-2">
+          About {r.days} study {r.days === 1 ? 'day' : 'days'} to start {READY.started * 100}% at {p.settings.newPerDay} new cards a day.{' '}
+          <a href="#/settings" className="whitespace-nowrap underline underline-offset-2 hover:text-crimson">
+            Change pace
+          </a>
+        </p>
+      )}
       <p className="mt-2 text-xs text-mute">Core cards: vocab, kanji, grammar and conjugation. Listening, flashcards and useful expressions are optional.</p>
     </section>
   )

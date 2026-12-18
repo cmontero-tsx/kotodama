@@ -1,4 +1,4 @@
-import { INDEX, useDue, useNow } from '../lib/hooks'
+import { INDEX, useStudyPlan } from '../lib/hooks'
 import { lessons } from '../lessons'
 import type { Lesson } from '../lessons/types'
 import { useProgress } from '../lib/progress'
@@ -7,6 +7,7 @@ import { dayKey, mastery, streak } from '../lib/srs'
 import { isCoreKey, lessonTasks } from '../lib/tasks'
 import { BrushStroke, Enso, InkMountains } from './decor/Decor'
 import { Ja } from './Ja'
+import { StudyPlan } from './StudyPlan'
 
 const NUMERALS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
 /** 12 → 十二 */
@@ -25,14 +26,9 @@ function greeting() {
 
 export function Home() {
   const { p } = useProgress()
-  const due = useDue()
-  const now = useNow()
   const days = streak(p.days)
   const today = p.days[dayKey()] ?? 0
-  const nextDue = Object.entries(p.srs)
-    .filter(([k, c]) => c.d > now && isCoreKey(INDEX, k))
-    .reduce((m, [, c]) => Math.min(m, c.d), Infinity)
-  const current = lessons.at(-1)!
+  const current = useStudyPlan().lesson
   const [hello, helloEn] = greeting()
 
   return (
@@ -47,42 +43,19 @@ export function Home() {
         </div>
       </section>
 
-      <section className="grid grid-cols-3 gap-3 text-center">
-        <Stat value={days} label={days === 1 ? 'day streak' : 'day streak'} glyph="連" />
-        <Stat value={today} label="answers today" glyph="今" />
-        <Stat value={Object.keys(p.srs).filter((k) => INDEX.has(k)).length} label="cards learned" glyph="覚" />
-      </section>
+      <StudyPlan />
 
-      <section className="card relative overflow-hidden p-5">
-        <div className="pointer-events-none absolute -top-6 -right-3 font-brush text-[9rem] leading-none text-ink/[0.05]" aria-hidden>
-          復
-        </div>
-        <p className="eyebrow">Review queue</p>
-        {due > 0 ? (
-          <>
-            <p className="mt-2 font-display text-3xl">
-              <span className="text-crimson tabular-nums">{due}</span> {due === 1 ? 'card is' : 'cards are'} waiting
-            </p>
-            <p className="mt-1 text-ink-2">Mistakes and cards that are due come back here.</p>
-            <a href="#/review" className="btn btn-crimson mt-5 w-full">
-              Begin review
-            </a>
-          </>
-        ) : (
-          <>
-            <p className="mt-2 font-display text-3xl">The dōjō is quiet.</p>
-            <p className="mt-1 text-ink-2">
-              {nextDue < Infinity ? `Next review ${relTime(nextDue - now)}.` : 'Practice a lesson and missed cards will gather here.'}
-            </p>
-          </>
-        )}
+      <section className="grid grid-cols-3 gap-3 text-center">
+        <Stat value={days} label="day streak" glyph="連" />
+        <Stat value={today} label="answers today" glyph="今" />
+        <Stat value={Object.keys(p.srs).filter((k) => isCoreKey(INDEX, k)).length} label="cards started" glyph="覚" />
       </section>
 
       <section>
         <p className="eyebrow mb-3">{lessons.length > 1 ? 'Lessons' : 'Your lesson'}</p>
         <div className="space-y-3">
-          {[...lessons].reverse().map((L) => (
-            <LessonCard key={L.id} L={L} highlight={L === current} />
+          {lessons.map((L) => (
+            <LessonCard key={L.id} L={L} current={L === current} />
           ))}
         </div>
       </section>
@@ -91,6 +64,7 @@ export function Home() {
 }
 
 export function LessonsPage() {
+  const current = useStudyPlan().lesson
   return (
     <div className="space-y-6 pt-6">
       <header>
@@ -99,24 +73,25 @@ export function LessonsPage() {
         <p className="mt-2 font-display text-xl text-ink-2 italic">{lessons.length} lessons</p>
       </header>
       <div className="space-y-3">
-        {[...lessons].reverse().map((L) => (
-          <LessonCard key={L.id} L={L} highlight />
+        {lessons.map((L) => (
+          <LessonCard key={L.id} L={L} current={L === current} />
         ))}
       </div>
     </div>
   )
 }
 
-function LessonCard({ L, highlight }: { L: Lesson; highlight: boolean }) {
+function LessonCard({ L, current }: { L: Lesson; current: boolean }) {
   const s = useLessonStats(L)
   return (
-    <a href={href('lesson', L.id)} className={`card flex items-center gap-4 p-4 transition hover:border-ink/40 ${highlight ? '' : 'opacity-90'}`}>
+    <a href={href('lesson', L.id)} className={`card flex items-center gap-4 p-4 transition hover:border-ink/40 ${current ? 'border-crimson/50' : 'opacity-90'}`}>
       <Enso value={s.progress} size={76}>
         <span className="font-display text-lg tabular-nums">{Math.round(s.progress * 100)}%</span>
       </Enso>
       <div className="min-w-0 flex-1">
         <p className="eyebrow">
           {L.book} · Lesson {L.number}
+          {current && <span className="ml-2 text-crimson">Current</span>}
         </p>
         <p className="mt-0.5 flex items-baseline gap-2">
           <span className="font-brush text-2xl">第{kanjiNumber(L.number)}課</span>
@@ -140,12 +115,4 @@ function Stat({ value, label, glyph }: { value: number; label: string; glyph: st
       <p className="mt-1 text-xs leading-tight text-mute">{label}</p>
     </div>
   )
-}
-
-export function relTime(ms: number) {
-  const m = Math.round(ms / 60000)
-  if (m < 60) return `in ${Math.max(1, m)} min`
-  const h = Math.round(m / 60)
-  if (h < 36) return `in ${h} h`
-  return `in ${Math.round(h / 24)} days`
 }

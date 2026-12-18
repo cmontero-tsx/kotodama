@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Lesson } from '../lessons/types'
 import { reading } from '../lib/furigana'
+import { useStudyPlan } from '../lib/hooks'
+import { vocabKey } from '../lib/plan'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { rankOf } from '../lib/srs'
 import { BrushStroke } from './decor/Decor'
 import { Ja, SpeakButton } from './Ja'
+import { StudyPlan } from './StudyPlan'
 
 const POS: Record<string, string> = {
   noun: 'n.',
@@ -20,10 +23,17 @@ const POS: Record<string, string> = {
 }
 
 export function VocabPage({ lesson: L }: { lesson: Lesson }) {
-  const { p } = useProgress()
+  const { p, update } = useProgress()
+  const plan = useStudyPlan(L)
   const [set, setSet] = useState('all')
   const [hideEn, setHideEn] = useState(false)
   const items = L.vocab.filter((v) => set === 'all' || v.set === set)
+  const key = vocabKey(L)
+
+  // opening the list is the first step of a new lesson
+  useEffect(() => {
+    if (!p.read[key]) update((prev) => ({ ...prev, read: { ...prev.read, [key]: Date.now() } }))
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-6 pt-6">
       <a href={href('lesson', L.id)} className="eyebrow inline-block hover:text-crimson">
@@ -87,6 +97,8 @@ export function VocabPage({ lesson: L }: { lesson: Lesson }) {
           Quiz me
         </a>
       </div>
+
+      {plan.intro && <StudyPlan lesson={L} compact />}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { href } from '../lib/router'
 import { ttsSupported } from '../lib/speech'
 import { introducedToday, lessonTasks, MODES, pickTasks, reviewTasks, taskIndex, type ModeId, type Picked } from '../lib/tasks'
 import { Session } from './Session'
+import { StudyPlan } from './StudyPlan'
 
 /** Practice a lesson mode (e.g. "conj") or a single grammar point ("g-ndesu"). `set` limits vocabulary modes to one vocab set. */
 export function Practice({ lesson: L, mode, set }: { lesson: Lesson; mode: string; set?: string }) {
@@ -29,46 +30,48 @@ export function Practice({ lesson: L, mode, set }: { lesson: Lesson; mode: strin
   const setTitle = set && set !== 'all' ? L.vocabSets.find((s) => s.id === set)?.title : undefined
   const title = point ? point.title : [(m?.title ?? 'Practice') + (mode.startsWith('flash') ? ` · ${m?.sub}` : ''), setTitle].filter(Boolean).join(' · ')
   const exitTo = point ? href('lesson', L.id, 'grammar', point.id) : set ? href('lesson', L.id, 'vocab') : href('lesson', L.id)
-  const { capped, gated } = run.picked
-  const notice =
-    capped || gated ? (
-      <div className="card space-y-2 px-4 py-3 text-left text-[0.95rem] text-ink-2">
-        {capped > 0 && (
-          <p>
-            You've reached today's limit of {p.settings.newPerDay} new cards ({capped} not started yet).{' '}
-            <button type="button" onClick={() => again(true)} className="cursor-pointer text-crimson underline underline-offset-2">
-              Learn more now
-            </button>
-          </p>
-        )}
-        {gated > 0 && (
-          <p>
-            {gated} {gated === 1 ? 'card unlocks' : 'cards unlock'} when you open {gated === 1 ? 'its' : 'their'} grammar point under{' '}
-            <a href={href('lesson', L.id)} className="text-crimson underline underline-offset-2">
-              Study
-            </a>
-            .
-          </p>
-        )}
-      </div>
-    ) : undefined
-  return <Session key={run.n} tasks={run.picked.tasks} title={title} exitTo={exitTo} notice={notice} onAgain={() => again()} />
+  const here = set ? href('practice', L.id, mode, set) : href('practice', L.id, mode)
+  const { capped } = run.picked
+  const notice = capped > 0 && (
+    <p className="text-[0.95rem] text-ink-2">
+      Today's {p.settings.newPerDay} new cards are started, and {capped} more are waiting.{' '}
+      <button type="button" onClick={() => again(true)} className="cursor-pointer underline underline-offset-2 hover:text-crimson">
+        Learn more now
+      </button>
+    </p>
+  )
+  return (
+    <Session
+      key={run.n}
+      tasks={run.picked.tasks}
+      title={title}
+      exitTo={exitTo}
+      notice={notice}
+      next={<StudyPlan lesson={L} compact current={here} onRepeat={() => again()} />}
+      onAgain={() => again()}
+    />
+  )
 }
 
 export function Review() {
   const { p } = useProgress()
   const build = () => reviewTasks(taskIndex(lessons, true), p, Math.max(p.settings.sessionSize, 15), ttsSupported())
   const [run, setRun] = useState(() => ({ n: 0, tasks: build() }))
+  const again = () => setRun((r) => ({ n: r.n + 1, tasks: build() }))
+  const next = <StudyPlan compact current="#/review" onRepeat={again} />
   if (!run.tasks.length)
     return (
-      <div className="py-24 text-center">
-        <p className="font-brush text-5xl">無</p>
-        <p className="mt-4 font-display text-2xl">Nothing to review right now.</p>
-        <p className="mt-1 text-ink-2">Practice a lesson. Anything you miss will come back here.</p>
-        <a href="#/" className="btn btn-ghost mt-8">
+      <div className="space-y-8 py-16 text-center">
+        <div>
+          <p className="font-brush text-5xl">無</p>
+          <p className="mt-4 font-display text-2xl">Nothing to review right now.</p>
+          <p className="mt-1 text-ink-2">Anything you miss in practice will come back here.</p>
+        </div>
+        {next}
+        <a href="#/" className="btn btn-ghost">
           Back home
         </a>
       </div>
     )
-  return <Session key={run.n} tasks={run.tasks} title="Review" exitTo="#/" onAgain={() => setRun((r) => ({ n: r.n + 1, tasks: build() }))} />
+  return <Session key={run.n} tasks={run.tasks} title="Review" exitTo="#/" next={next} onAgain={again} />
 }

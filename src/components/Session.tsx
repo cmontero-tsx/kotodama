@@ -11,12 +11,22 @@ interface Feedback {
   given?: string
 }
 
+interface Props {
+  tasks: Task[]
+  title: string
+  exitTo: string
+  onAgain?: () => void
+  /** the recommended next step, shown right after the results (and when there is nothing to practice) */
+  next?: ReactNode
+  /** shown with the results, below the missed cards */
+  notice?: ReactNode
+}
+
 /**
  * Runs a queue of tasks. Misses come back at the end of the session (once). Graded cards are recorded for spaced
  * repetition (a missed core card joins the review queue); practice-only tasks just count toward today's answers.
- * `notice` is shown with the results (and when there is nothing to practice).
  */
-export function Session({ tasks, title, exitTo, onAgain, notice }: { tasks: Task[]; title: string; exitTo: string; onAgain?: () => void; notice?: ReactNode }) {
+export function Session({ tasks, title, exitTo, onAgain, next: nextStep, notice }: Props) {
   const { p, update } = useProgress()
   const [queue, setQueue] = useState(tasks)
   const [i, setI] = useState(0)
@@ -78,16 +88,17 @@ export function Session({ tasks, title, exitTo, onAgain, notice }: { tasks: Task
 
   if (!tasks.length)
     return (
-      <div className="space-y-6 py-24 text-center">
+      <div className="space-y-6 py-16 text-center">
         <p className="font-display text-2xl">Nothing to practice here right now.</p>
+        {nextStep}
         {notice}
-        <a href={exitTo} className="btn btn-ghost">
+        <a href={exitTo} className="btn btn-ghost w-full">
           Back
         </a>
       </div>
     )
 
-  if (finished) return <Summary results={[...first.current.values()]} title={title} exitTo={exitTo} onAgain={onAgain} notice={notice} />
+  if (finished) return <Summary results={[...first.current.values()]} title={title} exitTo={exitTo} onAgain={onAgain} next={nextStep} notice={notice} />
 
   const progress = i / queue.length
   const reveal = task.type === 'flash' ? undefined : task.type === 'reorder' ? { ja: task.answers[0], en: task.prompt.en } : task.reveal
@@ -149,7 +160,7 @@ export function Session({ tasks, title, exitTo, onAgain, notice }: { tasks: Task
   )
 }
 
-function Summary({ results, title, exitTo, onAgain, notice }: { results: { correct: boolean; task: Task }[]; title: string; exitTo: string; onAgain?: () => void; notice?: ReactNode }) {
+function Summary({ results, title, exitTo, onAgain, next, notice }: Omit<Props, 'tasks'> & { results: { correct: boolean; task: Task }[] }) {
   const right = results.filter((r) => r.correct).length
   const missed = results.filter((r) => !r.correct)
   const pct = results.length ? right / results.length : 0
@@ -169,6 +180,8 @@ function Summary({ results, title, exitTo, onAgain, notice }: { results: { corre
       <BrushStroke className="mx-auto mt-1 h-3 w-40" />
       <p className="mt-2 font-display text-xl text-ink-2 italic">{verdict[1]}</p>
 
+      {next && <div className="mt-8">{next}</div>}
+
       {missed.length > 0 && (
         <div className="mt-10 text-left">
           <p className="eyebrow mb-3">{missed.some(({ task }) => task.tier === 'core') ? 'Missed · core cards come back in Review' : 'Missed'}</p>
@@ -187,9 +200,9 @@ function Summary({ results, title, exitTo, onAgain, notice }: { results: { corre
 
       {notice && <div className="mt-8">{notice}</div>}
 
-      <div className="mt-10 grid gap-3">
+      <div className={`mt-10 grid gap-3 ${onAgain ? 'grid-cols-2' : ''}`}>
         {onAgain && (
-          <button type="button" onClick={onAgain} className="btn btn-crimson">
+          <button type="button" onClick={onAgain} className="btn btn-ghost">
             Another round
           </button>
         )}

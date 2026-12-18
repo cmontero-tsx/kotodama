@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useStudyPlan } from '../lib/hooks'
 import { useProgress } from '../lib/progress'
 import { pickVoice, speak, useJaVoices } from '../lib/speech'
 import { knownKanji } from '../lib/wanikani'
@@ -8,6 +9,7 @@ import { Ja } from './Ja'
 export function SettingsPage() {
   const { p, setSettings, update, sync, email, syncNow } = useProgress()
   const s = p.settings
+  const plan = useStudyPlan()
   const voices = useJaVoices()
   const current = pickVoice(s.voice)
 
@@ -82,7 +84,17 @@ export function SettingsPage() {
             New cards per day <span className="tabular-nums">{s.newPerDay}</span>
           </span>
           <input type="range" min={5} max={40} value={s.newPerDay} onChange={(e) => setSettings({ newPerDay: +e.target.value })} className="w-full accent-[var(--crimson)]" />
-          <span className="text-sm text-mute">How many core cards practice introduces each day. Reviews aren’t limited, and you can always choose to learn more.</span>
+          <span className="text-sm text-mute">
+            Shared by every practice mode. Reviews aren’t limited, and “Learn more now” lifts it for a session.
+            {plan.ready.days > 0 && ` At this pace, Lesson ${plan.lesson.number} is about ${plan.ready.days} study ${plan.ready.days === 1 ? 'day' : 'days'} from 90% started.`} More new cards a day means more reviews a few days later.
+          </span>
+        </label>
+        <label className="block">
+          <span className="flex justify-between font-display text-lg">
+            Questions per session <span className="tabular-nums">{s.sessionSize}</span>
+          </span>
+          <input type="range" min={5} max={30} value={s.sessionSize} onChange={(e) => setSettings({ sessionSize: +e.target.value })} className="w-full accent-[var(--crimson)]" />
+          <span className="text-sm text-mute">Session length doesn’t change the daily limit.</span>
         </label>
       </Group>
 
@@ -97,12 +109,6 @@ export function SettingsPage() {
           ]}
         />
         <Toggle label="Falling leaves" checked={s.leaves} onChange={(leaves) => setSettings({ leaves })} />
-        <label className="block">
-          <span className="flex justify-between font-display text-lg">
-            Questions per session <span className="tabular-nums">{s.sessionSize}</span>
-          </span>
-          <input type="range" min={5} max={30} value={s.sessionSize} onChange={(e) => setSettings({ sessionSize: +e.target.value })} className="w-full accent-[var(--crimson)]" />
-        </label>
       </Group>
 
       <Group title="Sync">

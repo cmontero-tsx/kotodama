@@ -334,6 +334,8 @@ export const isCoreKey = (index: Map<string, Task[]>, key: string) => index.get(
 
 /** Mixed-drill share of each skill (out of 12) */
 const MIX: Partial<Record<Skill, number>> = { vocab: 3, reading: 3, grammar: 4, conj: 2 }
+/** How many of an n-card mixed session go to a skill */
+export const mixedQuota = (skill: Skill, n: number) => Math.round((n * (MIX[skill] ?? 0)) / 12)
 
 export interface PickOptions {
   /** new core cards still allowed today */
@@ -348,8 +350,6 @@ export interface Picked {
   tasks: Task[]
   /** new cards left out because today's new-card limit was reached */
   capped: number
-  /** new cards left out because their grammar point hasn't been opened */
-  gated: number
 }
 
 /**
@@ -365,14 +365,10 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
     return { key, vs, tracked, c: tracked ? p.srs[key] : undefined }
   })
   const unseen = cards.filter((x) => x.tracked && !x.c).length
-  let gated = 0
   let order = 0
   const cands: { key: string; score: number; due: boolean; isNew: boolean; skill: Skill }[] = []
   for (const { key, vs, tracked, c } of cards) {
-    if (!c && read && vs[0].gate?.some((g) => !read[g])) {
-      gated++
-      continue
-    }
+    if (!c && read && vs[0].gate?.some((g) => !read[g])) continue
     // due first; then new cards in list (textbook) order, with untracked practice cards mixed in at random; then the rest
     const due = !!c && c.d <= now
     const score = due ? Math.random() * 0.9 : !tracked ? 1 + Math.random() * 0.9 : !c ? 1 + (order++ / unseen) * 0.9 : 2 + c.s / 10 + Math.random() * 0.9
@@ -394,7 +390,7 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
     }
   }
   // Due cards always come first; balancing only decides which of them, and then what fills the rest
-  const quota = balance ? (s: Skill) => Math.round((n * (MIX[s] ?? 0)) / 12) : undefined
+  const quota = balance ? (s: Skill) => mixedQuota(s, n) : undefined
   const due = cands.filter((c) => c.due)
   for (const pool of [due, cands]) {
     if (quota) take(pool, quota)
@@ -403,7 +399,7 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
   // New cards the daily limit held back (offered as "Learn more now")
   const capped = fresh >= newLeft ? cands.filter((c) => c.isNew && !out.has(c.key)).length : 0
   const pick = (vs: Task[]) => weighted(vs.some((t) => t.tier !== 'practice') ? vs.filter((t) => t.tier !== 'practice') : vs)
-  return { tasks: shuffle([...out].map((key) => pick(groups.get(key)!))), capped, gated }
+  return { tasks: shuffle([...out].map((key) => pick(groups.get(key)!))), capped }
 }
 
 /** Due core cards, oldest first, each shown with a random graded variant. */

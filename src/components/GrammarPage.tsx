@@ -6,6 +6,7 @@ import { readKey as pointReadKey } from '../lib/tasks'
 import { href } from '../lib/router'
 import { BrushStroke } from './decor/Decor'
 import { Ja, Rich, SpeakButton } from './Ja'
+import { StudyPlan } from './StudyPlan'
 
 export function GrammarPage({ lesson: L, id }: { lesson: Lesson; id: string }) {
   const { p, update } = useProgress()
@@ -103,9 +104,15 @@ export function GrammarPage({ lesson: L, id }: { lesson: Lesson; id: string }) {
         </section>
       )}
 
-      <a href={href('practice', L.id, `g-${g.id}`)} className="btn btn-crimson w-full">
-        <span className="font-jp">{g.title}</span> · Practice
-      </a>
+      <div className="space-y-3">
+        <p className="text-ink-2">
+          This point’s cards now come up in your Mixed drill, in textbook order.{' '}
+          <a href={href('practice', L.id, `g-${g.id}`)} className="whitespace-nowrap underline underline-offset-2 hover:text-crimson">
+            Practice just this point
+          </a>
+        </p>
+        <StudyPlan lesson={L} compact />
+      </div>
 
       <nav className="grid grid-cols-2 gap-3">
         {prev ? (
