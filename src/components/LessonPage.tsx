@@ -5,7 +5,7 @@ import { INDEX, useDue } from '../lib/hooks'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { mastery } from '../lib/srs'
-import { lessonTasks, MODES } from '../lib/tasks'
+import { lessonTasks, MODES, type ModeId } from '../lib/tasks'
 import { ttsSupported } from '../lib/speech'
 import { BrushStroke, Enso } from './decor/Decor'
 import { kanjiNumber, useLessonStats } from './Home'
@@ -15,10 +15,16 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
   const { p } = useProgress()
   const s = useLessonStats(L)
   const tts = ttsSupported()
-  const { modeKeys, coreKeys } = useMemo(() => {
+  const { modeKeys, graded, coreKeys } = useMemo(() => {
     const { byMode, coreKeys } = lessonTasks(L)
-    // bars count graded cards only (flashcard modes show the cards they help with)
-    return { modeKeys: Object.fromEntries(MODES.map((m) => [m.id, [...new Set(byMode[m.id].map((t) => t.key))].filter((k) => INDEX.has(k))])), coreKeys }
+    // Bars count the cards a mode grades. Flashcard modes grade nothing, so they show the cards they help with.
+    const gradedTasks = (id: ModeId) => byMode[id].filter((t) => t.tier !== 'practice')
+    const keysOf = (id: ModeId) => [...new Set((gradedTasks(id).length ? gradedTasks(id) : byMode[id]).map((t) => t.key))].filter((k) => INDEX.has(k))
+    return {
+      modeKeys: Object.fromEntries(MODES.map((m) => [m.id, keysOf(m.id)])),
+      graded: Object.fromEntries(MODES.map((m) => [m.id, gradedTasks(m.id).length > 0])),
+      coreKeys,
+    }
   }, [L])
   const coreCount = L.vocab.filter((v) => !L.vocabSets.find((x) => x.id === v.set)?.extra).length
   return (
@@ -77,7 +83,7 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
       </section>
 
       <section>
-        <SectionTitle glyph="練" title="Practice" sub="Bars show mastery: a card is mastered after ~2 weeks of correct reviews. Flashcards and listening are practice only." />
+        <SectionTitle glyph="練" title="Practice" sub="Bars show mastery: a card is mastered after ~2 weeks of correct reviews. Flashcards aren't recorded, and listening keeps its own schedule, outside Review." />
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {MODES.map((m) => {
             const off = m.id === 'listen' && !tts
@@ -99,7 +105,7 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
                 <p className="mt-1 text-xs text-mute tabular-nums">
                   {Math.round(ms.progress * 100)}%
                   {ms.unseen > 0 && ` · ${ms.unseen} new`}
-                  {ms.due > 0 && <span className="text-crimson"> · {ms.due} due</span>}
+                  {graded[m.id] && ms.due > 0 && <span className="text-crimson"> · {ms.due} due</span>}
                 </p>
               </a>
             )

@@ -135,8 +135,34 @@ const cases: [string, string[], string, boolean][] = [
   ['たいです for own wish (t12 is choice; t5 cloze)', exercise('genki-11', 't5'), 'たいです', true],
   ['たり order is free (r13)', exercise('genki-11', 'r13'), '日曜日はゲームをしたり映画を見たりします', true],
   ['お寺 optional お (y11)', exercise('genki-11', 'y11'), '寺や神社が見たい', true],
+  ['今日は before the reason (o13)', exercise('genki-12', 'o13'), '今日は雨なので出かけません', true],
+  ['出掛ける spelling (o13)', exercise('genki-12', 'o13'), '雨が降っているので今日は出掛けません', true],
+  ['subject in o14', exercise('genki-12', 'o14'), '私は疲れたので早く寝ます', true],
+  ['多分 before the topic (d10)', exercise('genki-12', 'd10'), '多分彼は田中さんの彼氏でしょう', true],
+  ['多分 before the topic (d17)', exercise('genki-12', 'd17'), '多分明日は寒いでしょう', true],
+  ['progressive negative (n7)', exercise('genki-12', 'n7'), 'ていないんです', true],
+  ['を in n11', exercise('genki-12', 'n11'), 'それをどこで買ったんですか', true],
+  ['なくちゃ (k10)', exercise('genki-12', 'k10'), '土曜日に働かなくちゃいけません', true],
+  ['なくては (k15)', exercise('genki-12', 'k15'), '明日は早く起きなくてはいけません', true],
+  ['過ぎ spelling (s10)', exercise('genki-12', 's10'), '歩き過ぎました', true],
+  ['過ぎ spelling (drill)', conj('{歩|ある}く', 'u', 'sugimashita'), '歩き過ぎました', true],
+  ['plain form before でしょうか (d5)', exercise('genki-12', 'd5'), 'きますでしょうか', false],
+  ['は一度も order (c10)', exercise('genki-11', 'c10'), 'ダイエットをしたことは一度もありません', true],
+  ['casual ことある (c13)', exercise('genki-11', 'c13'), '京都に行ったことある', true],
+  ['"yesterday" is required (r10)', exercise('genki-11', 'r10'), '勉強したり寝たりしました', false],
+  ['"on Sundays" is required (r13)', exercise('genki-11', 'r13'), '映画を見たりゲームをしたりします', false],
 ]
 for (const [what, pats, input, ok] of cases) if (matchesAny(input, pats) !== ok) fail(`answer check "${what}": ${input} should be ${ok ? 'accepted' : 'rejected'}`)
+
+// Model answers are what the reveal shows: they should read like the prompt asked for
+const models: [string, string[], string][] = [
+  ['o14', exercise('genki-12', 'o14'), '疲れたので早く寝ます'],
+  ['～なきゃいけない', conj('{歩|ある}く', 'u', 'nakya'), '歩かなきゃいけない'],
+  ['～たほうがいいです', conj('{飲|の}む', 'u', 'ta-hougaii'), '飲んだほうがいいです'],
+  ['～たい', conj('{食|た}べる', 'ru', 'tai'), '食べたい'],
+  ['～すぎました', conj('{歩|ある}く', 'u', 'sugimashita'), '歩きすぎました'],
+]
+for (const [what, pats, want] of models) if (surface(modelAnswer(pats[0])) !== want) fail(`model answer for ${what}: ${surface(modelAnswer(pats[0]))}, expected ${want}`)
 
 console.log(problems ? `${problems} problem(s)` : 'All content checks passed')
 process.exit(problems ? 1 : 0)

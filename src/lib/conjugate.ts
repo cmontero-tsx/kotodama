@@ -64,27 +64,29 @@ const plainNa = (w: Furi, t: ConjType) => (t === 'na' || t === 'noun' ? w + 'な
 /** Returns the answer pattern for a form (may contain [a/b] alternatives, see compileAnswer). */
 export function conjugate(w: Furi, t: ConjType, form: ConjForm): Furi {
   const isVerb = t === 'u' || t === 'ru' || t === 'suru' || t === 'kuru'
-  const hou = '[ほう/{方|ほう}]がいい(です)(よ)'
+  // The first alternative is the model answer, so it matches the prompt's label (FORM_LABELS)
+  const hou = '[ほう/{方|ほう}]がいい[です/ですよ/よ/]'
+  const sugi = '[すぎ/{過|す}ぎ]'
   switch (form) {
-    case 'tai': return stem(w, t) + 'たい(です)'
-    case 'takunai': return stem(w, t) + '[たくない(です)/たくありません]'
-    case 'takatta': return stem(w, t) + 'たかった(です)'
+    case 'tai': return stem(w, t) + 'たい[/です]'
+    case 'takunai': return stem(w, t) + '[たくない[/です]/たくありません]'
+    case 'takatta': return stem(w, t) + 'たかった[/です]'
     case 'tari': return ta(w, t) + 'り'
-    case 'takoto': return ta(w, t) + 'ことが[あります/ある]'
-    case 'takotonai': return ta(w, t) + 'ことが[ありません/ない(です)]'
+    case 'takoto': return ta(w, t) + 'ことが[ある/あります]'
+    case 'takotonai': return ta(w, t) + 'ことが[ない[/です]/ありません]'
     case 'ndesu': return plainNa(w, t) + '[んです/のです]'
     case 'nai-ndesu': return nai(w, t) + '[んです/のです]'
     case 'ta-ndesu': return ta(w, t) + '[んです/のです]'
     case 'sugiru':
     case 'sugimashita': {
       const base = isVerb ? stem(w, t) : t === 'i' ? (w.endsWith('いい') ? dropLast(w, 2) + 'よ' : dropLast(w)) : w
-      return base + (form === 'sugiru' ? 'すぎる' : 'すぎました')
+      return base + sugi + (form === 'sugiru' ? 'る' : 'ました')
     }
     case 'ta-hougaii': return ta(w, t) + hou
     case 'nai-hougaii': return nai(w, t) + hou
     case 'node': return plainNa(w, t) + 'ので'
     case 'nakereba': return dropLast(nai(w, t)) + 'ければ[いけません/いけない(です)/なりません/ならない(です)]'
-    case 'nakya': return dropLast(nai(w, t)) + 'きゃ[いけない(です)/いけません/ならない/]'
+    case 'nakya': return dropLast(nai(w, t)) + 'きゃ[いけない/いけないです/いけません/ならない/]'
   }
 }
 

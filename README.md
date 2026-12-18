@@ -80,7 +80,7 @@ Every card should test one decision you could get wrong, and the core should be 
 
 **Vocabulary.** Each core word has three cards: meaning (multiple choice), production (typed) and reading (typed kana, for words with kanji). No dictation. Add `alt` for other accepted spellings (お腹 for おなか).
 
-**Kanji.** A meaning card per kanji, plus reading cards for two example words (three when the third adds a reading). A word that's already a vocabulary reading card isn't repeated (✓ no duplicate reading targets).
+**Kanji.** A meaning card per kanji, plus reading cards for two example words (three when the third adds a reading; one when the kanji has no other common word, like 勉). A word that's already a vocabulary reading card in the same lesson isn't repeated (✓ no duplicate reading targets).
 
 **Grammar exercises**, per point (✓ counts):
 
@@ -93,11 +93,11 @@ Every card should test one decision you could get wrong, and the core should be 
 
 Name the target construction in `en` or `hint` when several answers would be natural (`～ので`), never give the answer away in the prompt, and accept the spellings people really use (方 for ほう, なりません, bare なきゃ, すぎです). Add `requires: ['otherPoint']` when an exercise also leans on another point: it waits until both are opened (✓ ids exist).
 
-**Conjugation drills.** `drill: [{ forms, types, patterns? }]`. Each entry makes one card per conjugation pattern (る-verb, する, 来る, う-verb by ending where the form needs it, い-adjective, いい, な-adjective, noun…), and each time it comes up it shows a different word from `conjWords`. Forms in one entry share a card (すぎる/すぎました). Leave out any type where the answer is just the word plus the label (✓): 行く → 行くんです teaches nothing, 静か → 静かなんです does. Give every pattern several words (✓ warns otherwise), and use `skip` on a word to avoid odd sentences.
+**Conjugation drills.** `drill: [{ forms, types, patterns? }]`. Each entry makes one card per conjugation pattern (る-verb, する, 来る, う-verb by ending where the form needs it, い-adjective, いい, な-adjective, noun…), and each time it comes up it shows a word drawn at random from `conjWords` (this lesson's words twice as often as review words). Forms in one entry share a card (すぎる/すぎました). Leave out any type where the answer is just the word plus the label (✓): 行く → 行くんです teaches nothing, 静か → 静かなんです does. Give every pattern several words (✓ warns otherwise), and use `skip` on a word to avoid odd sentences.
 
 **Budget.** At most 420 core cards per lesson, with conjugation at most 25% of them (✓). Lessons 11 and 12 sit around 290.
 
-When you retire or merge cards, add the old keys to `src/lib/migrate.ts` so progress carries over.
+When you retire or merge cards, map the old keys in `src/lib/migrate.ts` so progress carries over. Migrated cards stay on each device and are recomputed after every sync; once you answer one, it syncs like any other card.
 
 **Copyright:** only the vocabulary list and the grammar point names come from Genki. Write every explanation, example and exercise yourself.
 

@@ -277,10 +277,13 @@ export interface LessonTasks {
 
 const cache = new WeakMap<Lesson, LessonTasks>()
 
-/** Every task for a lesson, grouped by practice mode. */
-export function lessonTasks(L: Lesson): LessonTasks {
+/**
+ * Every task for a lesson, grouped by practice mode. Cached, since stats and the review index read it constantly.
+ * Pass `fresh` to draw new distractors and samples (a new practice session).
+ */
+export function lessonTasks(L: Lesson, fresh = false): LessonTasks {
   const hit = cache.get(L)
-  if (hit) return hit
+  if (hit && !fresh) return hit
   const v = vocabTasks(L)
   const k = kanjiTasks(L, v.read)
   const lessonWords = new Set(L.vocab.map((w) => surface(stripTilde(w.ja))))
@@ -301,18 +304,22 @@ export function lessonTasks(L: Lesson): LessonTasks {
   }
   // The mixed drill is a complete route through the core (graded variants only, nothing audio-only)
   byMode.mixed = [...v.mcJE, ...v.type, ...v.read, ...k.meaning, ...k.words, ...g.flatMap((x) => [...x.ex, ...x.conj])].filter((t) => t.tier === 'core')
-  const byPoint = Object.fromEntries(L.grammar.map((p, i) => [p.id, [...g[i].ex, ...sampleCards(g[i].conj, 4), ...sample(g[i].listen, 2), ...sample(g[i].read, 2)]]))
+  // Listening here is for variety: it doesn't touch the listening schedule, which belongs to the Listening mode
+  const asPractice = (ts: Task[]) => ts.map((t): Task => ({ ...t, tier: 'practice' }))
+  const byPoint = Object.fromEntries(
+    L.grammar.map((p, i) => [p.id, [...g[i].ex, ...sampleCards(g[i].conj, 4), ...asPractice(sample(g[i].listen, 2)), ...sample(g[i].read, 2)]]),
+  )
   const coreKeys = [...new Set(Object.values(byMode).flat().filter((t) => t.tier === 'core').map((t) => t.key))]
   const out = { byMode, byPoint, coreKeys, aliases: k.aliases }
-  cache.set(L, out)
+  if (!hit) cache.set(L, out)
   return out
 }
 
 /** key → its graded variants (for reviews). Keys with no graded variant (practice only) are not listed. */
-export function taskIndex(lessons: Lesson[]) {
+export function taskIndex(lessons: Lesson[], fresh = false) {
   const map = new Map<string, Task[]>()
   for (const L of lessons) {
-    const { byMode } = lessonTasks(L)
+    const { byMode } = lessonTasks(L, fresh)
     for (const t of Object.values(byMode).flat()) {
       if (t.tier === 'practice') continue
       const list = map.get(t.key) ?? []
@@ -353,23 +360,30 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
   const { newLeft = Infinity, read, balance } = opts
   const groups = new Map<string, Task[]>()
   for (const t of tasks) groups.set(t.key, [...(groups.get(t.key) ?? []), t])
-  const keys = [...groups.keys()]
-  let gated = 0
-  const cands: { key: string; score: number; isNew: boolean; skill: Skill }[] = []
-  keys.forEach((key, i) => {
-    const vs = groups.get(key)!
+  const cards = [...groups].map(([key, vs]) => {
     const tracked = vs.some((t) => t.tier !== 'practice')
-    const c = tracked ? p.srs[key] : undefined
-    if (!c && read && vs[0].gate?.some((g) => !read[g])) return void gated++
-    const score = !tracked ? 1.5 + Math.random() * 0.9 : !c ? 1 + (i / keys.length) * 0.9 : c.d <= now ? Math.random() * 0.9 : 2 + c.s / 10 + Math.random() * 0.9
-    cands.push({ key, score, isNew: tracked && !c && vs[0].tier === 'core', skill: vs[0].skill })
+    return { key, vs, tracked, c: tracked ? p.srs[key] : undefined }
   })
+  const unseen = cards.filter((x) => x.tracked && !x.c).length
+  let gated = 0
+  let order = 0
+  const cands: { key: string; score: number; due: boolean; isNew: boolean; skill: Skill }[] = []
+  for (const { key, vs, tracked, c } of cards) {
+    if (!c && read && vs[0].gate?.some((g) => !read[g])) {
+      gated++
+      continue
+    }
+    // due first; then new cards in list (textbook) order, with untracked practice cards mixed in at random; then the rest
+    const due = !!c && c.d <= now
+    const score = due ? Math.random() * 0.9 : !tracked ? 1 + Math.random() * 0.9 : !c ? 1 + (order++ / unseen) * 0.9 : 2 + c.s / 10 + Math.random() * 0.9
+    cands.push({ key, score, due, isNew: tracked && !c && vs[0].tier === 'core', skill: vs[0].skill })
+  }
   cands.sort((a, b) => a.score - b.score)
   const out = new Set<string>()
   const count: Partial<Record<Skill, number>> = {}
   let fresh = 0
-  const take = (quota?: (s: Skill) => number) => {
-    for (const c of cands) {
+  const take = (pool: typeof cands, quota?: (s: Skill) => number) => {
+    for (const c of pool) {
       if (out.size >= n) return
       if (out.has(c.key)) continue
       if (quota && (count[c.skill] ?? 0) >= quota(c.skill)) continue
@@ -379,8 +393,13 @@ export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptio
       if (c.isNew) fresh++
     }
   }
-  if (balance) take((s) => Math.round((n * (MIX[s] ?? 0)) / 12))
-  take()
+  // Due cards always come first; balancing only decides which of them, and then what fills the rest
+  const quota = balance ? (s: Skill) => Math.round((n * (MIX[s] ?? 0)) / 12) : undefined
+  const due = cands.filter((c) => c.due)
+  for (const pool of [due, cands]) {
+    if (quota) take(pool, quota)
+    take(pool)
+  }
   // New cards the daily limit held back (offered as "Learn more now")
   const capped = fresh >= newLeft ? cands.filter((c) => c.isNew && !out.has(c.key)).length : 0
   const pick = (vs: Task[]) => weighted(vs.some((t) => t.tier !== 'practice') ? vs.filter((t) => t.tier !== 'practice') : vs)

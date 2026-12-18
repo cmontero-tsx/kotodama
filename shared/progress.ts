@@ -2,7 +2,7 @@
 
 /** One spaced-repetition card. Short keys keep the synced document small. */
 export interface Card {
-  /** SRS stage: 1 (apprentice) … 8 (burned) */
+  /** SRS stage: 1 … 9 (9 = burned: never due again) */
   s: number
   /** next due time, ms */
   d: number
@@ -13,6 +13,11 @@ export interface Card {
   t: number
   /** first answered, ms (for the daily new-card limit). Missing on cards from before it existed. */
   f?: number
+  /**
+   * Derived by migration from retired cards rather than answered. Local only: the app recomputes it after every
+   * sync and never uploads it, and any answered card beats it when merging. Answering the card clears it.
+   */
+  m?: true
 }
 
 export type FuriganaMode = 'smart' | 'all' | 'none'
@@ -68,7 +73,16 @@ export function normalize(raw: unknown): Progress {
   if (!isObj(raw)) return p
   if (isObj(raw.srs)) {
     for (const [k, c] of Object.entries(raw.srs)) {
-      if (isObj(c)) p.srs[k] = { s: num(c.s, 1), d: num(c.d), r: num(c.r), w: num(c.w), t: num(c.t), ...(typeof c.f === 'number' && Number.isFinite(c.f) && { f: c.f }) }
+      if (isObj(c))
+        p.srs[k] = {
+          s: num(c.s, 1),
+          d: num(c.d),
+          r: num(c.r),
+          w: num(c.w),
+          t: num(c.t),
+          ...(typeof c.f === 'number' && Number.isFinite(c.f) && { f: c.f }),
+          ...(c.m === true && { m: true as const }),
+        }
     }
   }
   if (isObj(raw.settings)) p.settings = { ...defaultSettings, ...(raw.settings as Partial<Settings>) }
@@ -86,12 +100,23 @@ function maxMerge(a: Record<string, number>, b: Record<string, number>) {
   return out
 }
 
-/** Union of two documents: newest card wins, newest settings win, counters take the max. */
+/** Union of two documents: newest card wins (an answered card always beats a derived one), newest settings win, counters take the max. */
 export function merge(a: Progress, b: Progress): Progress {
   const resetAt = Math.max(a.resetAt, b.resetAt)
   const srs: Record<string, Card> = {}
   for (const doc of [a, b])
-    for (const [k, card] of Object.entries(doc.srs)) if (card.t > resetAt && (!srs[k] || card.t > srs[k].t)) srs[k] = card
+    for (const [k, card] of Object.entries(doc.srs)) {
+      const cur = srs[k]
+      if (card.t <= resetAt) continue
+      if (!cur) {
+        srs[k] = card
+        continue
+      }
+      const win = !cur.m !== !card.m ? (card.m ? cur : card) : card.t > cur.t ? card : cur
+      // Keep the earliest first answer, so a card introduced on two devices counts on the earlier day
+      const f = Math.min(cur.f ?? Infinity, card.f ?? Infinity)
+      srs[k] = f < (win.f ?? Infinity) ? { ...win, f } : win
+    }
   const read = maxMerge(a.read, b.read)
   for (const k of Object.keys(read)) if (read[k] <= resetAt) delete read[k]
   return {

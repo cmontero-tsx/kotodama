@@ -6,6 +6,9 @@ import { recordAnswer } from './srs'
 
 const KEY = 'kotodama-progress-v1'
 
+/** What gets uploaded: everything except cards derived by migration (each device recomputes those itself) */
+const shareable = (p: Progress): Progress => ({ ...p, srs: Object.fromEntries(Object.entries(p.srs).filter(([, c]) => !c.m)) })
+
 function load(): Progress {
   try {
     return migrate(normalize(JSON.parse(localStorage.getItem(KEY) ?? 'null')), lessons)
@@ -48,7 +51,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     inFlight.current = true
     dirty.current = false
     try {
-      const body = JSON.stringify(latest.current)
+      const body = JSON.stringify(shareable(latest.current))
       const res = await fetch('/api/sync', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -64,12 +67,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!res.ok) throw new Error(String(res.status))
       const data = (await res.json()) as { email: string; progress: unknown }
       setEmail(data.email)
-      setP((prev) => {
-        const merged = merge(prev, normalize(data.progress))
-        const next = migrate(merged, lessons)
-        if (next !== merged) dirty.current = true // send the carried-over cards back to the server
-        return next
-      })
+      setP((prev) => migrate(merge(prev, normalize(data.progress)), lessons))
       setSync('ok')
     } catch {
       dirty.current = true
