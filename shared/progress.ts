@@ -11,6 +11,8 @@ export interface Card {
   w: number
   /** last answered, ms (newest wins when merging) */
   t: number
+  /** first answered, ms (for the daily new-card limit). Missing on cards from before it existed. */
+  f?: number
 }
 
 export type FuriganaMode = 'smart' | 'all' | 'none'
@@ -26,6 +28,8 @@ export interface Settings {
   voice: string
   leaves: boolean
   sessionSize: number
+  /** new core cards introduced per day, at most */
+  newPerDay: number
   /** last changed, ms */
   t: number
 }
@@ -49,6 +53,7 @@ export const defaultSettings: Settings = {
   voice: '',
   leaves: true,
   sessionSize: 12,
+  newPerDay: 12,
   t: 0,
 }
 
@@ -63,7 +68,7 @@ export function normalize(raw: unknown): Progress {
   if (!isObj(raw)) return p
   if (isObj(raw.srs)) {
     for (const [k, c] of Object.entries(raw.srs)) {
-      if (isObj(c)) p.srs[k] = { s: num(c.s, 1), d: num(c.d), r: num(c.r), w: num(c.w), t: num(c.t) }
+      if (isObj(c)) p.srs[k] = { s: num(c.s, 1), d: num(c.d), r: num(c.r), w: num(c.w), t: num(c.t), ...(typeof c.f === 'number' && Number.isFinite(c.f) && { f: c.f }) }
     }
   }
   if (isObj(raw.settings)) p.settings = { ...defaultSettings, ...(raw.settings as Partial<Settings>) }

@@ -76,6 +76,16 @@ export function SettingsPage() {
         )}
       </Group>
 
+      <Group title="Pace">
+        <label className="block">
+          <span className="flex justify-between font-display text-lg">
+            New cards per day <span className="tabular-nums">{s.newPerDay}</span>
+          </span>
+          <input type="range" min={5} max={40} value={s.newPerDay} onChange={(e) => setSettings({ newPerDay: +e.target.value })} className="w-full accent-[var(--crimson)]" />
+          <span className="text-sm text-mute">How many core cards practice introduces each day. Reviews aren’t limited, and you can always choose to learn more.</span>
+        </label>
+      </Group>
+
       <Group title="Look & feel">
         <Segmented
           value={s.theme}

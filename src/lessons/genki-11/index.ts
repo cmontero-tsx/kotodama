@@ -16,7 +16,8 @@ export const lesson: Lesson = {
   vocab,
   kanji,
   grammar,
-  // Words for the conjugation drills: this lesson's verbs plus common review verbs.
+  // Words for the conjugation drills: this lesson's verbs plus review verbs, so each pattern rotates through
+  // several words. `skip` leaves out combinations that would make an odd sentence.
   conjWords: [
     { ja: '{習|なら}う', type: 'u', en: 'to learn' },
     { ja: '{登|のぼ}る', type: 'u', en: 'to climb' },
@@ -36,6 +37,10 @@ export const lesson: Lesson = {
     { ja: '{行|い}く', type: 'u', en: 'to go' },
     { ja: '{飲|の}む', type: 'u', en: 'to drink' },
     { ja: '{泳|およ}ぐ', type: 'u', en: 'to swim' },
+    { ja: '{急|いそ}ぐ', type: 'u', en: 'to hurry', skip: NO_WANT },
+    { ja: '{書|か}く', type: 'u', en: 'to write' },
+    { ja: '{歩|ある}く', type: 'u', en: 'to walk' },
+    { ja: '{返|かえ}す', type: 'u', en: 'to return (a thing)' },
     { ja: '{遊|あそ}ぶ', type: 'u', en: 'to play; to hang out' },
     { ja: '{会|あ}う', type: 'u', en: 'to meet' },
     { ja: '{待|ま}つ', type: 'u', en: 'to wait' },

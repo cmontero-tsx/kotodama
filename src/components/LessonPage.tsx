@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { lessons } from '../lessons'
 import type { Lesson } from '../lessons/types'
-import { useDue } from '../lib/hooks'
+import { INDEX, useDue } from '../lib/hooks'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { mastery } from '../lib/srs'
@@ -17,7 +17,8 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
   const tts = ttsSupported()
   const { modeKeys, coreKeys } = useMemo(() => {
     const { byMode, coreKeys } = lessonTasks(L)
-    return { modeKeys: Object.fromEntries(MODES.map((m) => [m.id, [...new Set(byMode[m.id].map((t) => t.key))]])), coreKeys }
+    // bars count graded cards only (flashcard modes show the cards they help with)
+    return { modeKeys: Object.fromEntries(MODES.map((m) => [m.id, [...new Set(byMode[m.id].map((t) => t.key))].filter((k) => INDEX.has(k))])), coreKeys }
   }, [L])
   const coreCount = L.vocab.filter((v) => !L.vocabSets.find((x) => x.id === v.set)?.extra).length
   return (
@@ -76,7 +77,7 @@ export function LessonPage({ lesson: L }: { lesson: Lesson }) {
       </section>
 
       <section>
-        <SectionTitle glyph="練" title="Practice" sub="Bars show mastery: a card is mastered after ~2 weeks of correct reviews" />
+        <SectionTitle glyph="練" title="Practice" sub="Bars show mastery: a card is mastered after ~2 weeks of correct reviews. Flashcards and listening are practice only." />
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {MODES.map((m) => {
             const off = m.id === 'listen' && !tts
@@ -114,7 +115,12 @@ const READY = { started: 0.9, mastery: 0.6, due: 50 }
 /** Checklist for moving on: (nearly) every core card started, core cards ~60% mastered, review queue under control. */
 function Readiness({ lesson: L, keys }: { lesson: Lesson; keys: string[] }) {
   const { p } = useProgress()
-  const due = useDue()
+  // backlog from this lesson and earlier ones: optional cards and later lessons don't hold you back
+  const upTo = useMemo(() => {
+    const ids = lessons.filter((x) => x.order <= L.order).map((x) => x.id + ':')
+    return (key: string) => ids.some((id) => key.startsWith(id))
+  }, [L])
+  const due = useDue(upTo)
   const m = mastery(keys, p.srs)
   const started = m.total ? 1 - m.unseen / m.total : 0
   const next = lessons.find((x) => x.order > L.order)
@@ -143,7 +149,7 @@ function Readiness({ lesson: L, keys }: { lesson: Lesson; keys: string[] }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-mute">Core cards: vocab, kanji, grammar and conjugation. Listening and useful expressions are optional.</p>
+      <p className="mt-2 text-xs text-mute">Core cards: vocab, kanji, grammar and conjugation. Listening, flashcards and useful expressions are optional.</p>
     </section>
   )
 }

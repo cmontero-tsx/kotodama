@@ -4,23 +4,53 @@ import { INDEX } from '../lib/hooks'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { ttsSupported } from '../lib/speech'
-import { lessonTasks, MODES, pickTasks, reviewTasks, type ModeId, type Task } from '../lib/tasks'
+import { introducedToday, lessonTasks, MODES, pickTasks, reviewTasks, type ModeId, type Picked } from '../lib/tasks'
 import { Session } from './Session'
 
-/** Practice a lesson mode (e.g. "conj") or a single grammar point ("g-ndesu"). */
-export function Practice({ lesson: L, mode }: { lesson: Lesson; mode: string }) {
+/** Practice a lesson mode (e.g. "conj") or a single grammar point ("g-ndesu"). `set` limits vocabulary modes to one vocab set. */
+export function Practice({ lesson: L, mode, set }: { lesson: Lesson; mode: string; set?: string }) {
   const { p } = useProgress()
   const point = mode.startsWith('g-') ? L.grammar.find((g) => g.id === mode.slice(2)) : undefined
-  const build = (): Task[] => {
+  const build = (more: boolean): Picked => {
     const { byMode, byPoint } = lessonTasks(L)
     const tts = ttsSupported()
-    const pool = (point ? byPoint[point.id] : (byMode[mode as ModeId] ?? [])).filter((t) => tts || !t.prompt.audioOnly)
-    return pickTasks(pool, p.settings.sessionSize, p)
+    const words = set && set !== 'all' ? new Set(L.vocab.filter((v) => v.set === set).map((v) => `${L.id}:v:${v.id}:`)) : undefined
+    const pool = (point ? byPoint[point.id] : (byMode[mode as ModeId] ?? []))
+      .filter((t) => tts || !t.prompt.audioOnly)
+      .filter((t) => !words || words.has(t.key.slice(0, t.key.lastIndexOf(':') + 1)))
+    const newLeft = more ? Infinity : Math.max(0, p.settings.newPerDay - introducedToday(INDEX, p))
+    return pickTasks(pool, p.settings.sessionSize, p, { newLeft, read: p.read, balance: mode === 'mixed' })
   }
-  const [run, setRun] = useState(() => ({ n: 0, tasks: build() }))
-  const title = point ? point.title : (MODES.find((m) => m.id === mode)?.title ?? 'Practice') + (mode.startsWith('flash') ? ` · ${MODES.find((m) => m.id === mode)?.sub}` : '')
-  const exitTo = point ? href('lesson', L.id, 'grammar', point.id) : href('lesson', L.id)
-  return <Session key={run.n} tasks={run.tasks} title={title} exitTo={exitTo} onAgain={() => setRun((r) => ({ n: r.n + 1, tasks: build() }))} />
+  const [run, setRun] = useState(() => ({ n: 0, more: false, picked: build(false) }))
+  const again = (more = run.more) => setRun((r) => ({ n: r.n + 1, more, picked: build(more) }))
+  const m = MODES.find((x) => x.id === mode)
+  const setTitle = set && set !== 'all' ? L.vocabSets.find((s) => s.id === set)?.title : undefined
+  const title = point ? point.title : [(m?.title ?? 'Practice') + (mode.startsWith('flash') ? ` · ${m?.sub}` : ''), setTitle].filter(Boolean).join(' · ')
+  const exitTo = point ? href('lesson', L.id, 'grammar', point.id) : set ? href('lesson', L.id, 'vocab') : href('lesson', L.id)
+  const { capped, gated } = run.picked
+  const notice =
+    capped || gated ? (
+      <div className="card space-y-2 px-4 py-3 text-left text-[0.95rem] text-ink-2">
+        {capped > 0 && (
+          <p>
+            You've reached today's limit of {p.settings.newPerDay} new cards ({capped} not started yet).{' '}
+            <button type="button" onClick={() => again(true)} className="cursor-pointer text-crimson underline underline-offset-2">
+              Learn more now
+            </button>
+          </p>
+        )}
+        {gated > 0 && (
+          <p>
+            {gated} {gated === 1 ? 'card unlocks' : 'cards unlock'} when you open {gated === 1 ? 'its' : 'their'} grammar point under{' '}
+            <a href={href('lesson', L.id)} className="text-crimson underline underline-offset-2">
+              Study
+            </a>
+            .
+          </p>
+        )}
+      </div>
+    ) : undefined
+  return <Session key={run.n} tasks={run.picked.tasks} title={title} exitTo={exitTo} notice={notice} onAgain={() => again()} />
 }
 
 export function Review() {

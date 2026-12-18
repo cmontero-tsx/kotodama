@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Lesson } from '../lessons/types'
 import { speechText } from '../lib/furigana'
 import { useProgress } from '../lib/progress'
+import { readKey as pointReadKey } from '../lib/tasks'
 import { href } from '../lib/router'
 import { BrushStroke } from './decor/Decor'
 import { Ja, Rich, SpeakButton } from './Ja'
@@ -12,7 +13,7 @@ export function GrammarPage({ lesson: L, id }: { lesson: Lesson; id: string }) {
   const g = L.grammar[i]
   const [showEn, setShowEn] = useState(false)
   const [shown, setShown] = useState<Set<number>>(new Set())
-  const readKey = `${L.id}:g:${id}`
+  const readKey = pointReadKey(L, id)
 
   useEffect(() => {
     if (g && !p.read[readKey]) update((prev) => ({ ...prev, read: { ...prev.read, [readKey]: Date.now() } }))

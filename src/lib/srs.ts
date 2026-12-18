@@ -3,7 +3,7 @@ import type { Card, Progress } from '../../shared/progress'
 const H = 36e5
 const D = 24 * H
 /** Wait before the next review, by stage (1–8). Stage 9 = burned (never due again). */
-const INTERVALS = [0, 4 * H, 8 * H, D, 3 * D, 7 * D, 14 * D, 30 * D, 120 * D]
+export const INTERVALS = [0, 4 * H, 8 * H, D, 3 * D, 7 * D, 14 * D, 30 * D, 120 * D]
 export const MAX_STAGE = 9
 
 export const RANKS = [
@@ -33,8 +33,15 @@ export function recordAnswer(p: Progress, key: string, correct: boolean, now = D
     card = { s, d: now, r: old?.r ?? 0, w: (old?.w ?? 0) + 1, t: now }
   }
   if (card.d === Infinity) card.d = 8.64e15 // JSON-safe "never"
+  const f = old ? old.f : now
+  if (f !== undefined) card.f = f
+  return countAnswer({ ...p, srs: { ...p.srs, [key]: card } }, now)
+}
+
+/** Count an answer toward today's total and the streak (practice answers count too, but change no card) */
+export function countAnswer(p: Progress, now = Date.now()): Progress {
   const day = dayKey(new Date(now))
-  return { ...p, srs: { ...p.srs, [key]: card }, days: { ...p.days, [day]: (p.days[day] ?? 0) + 1 } }
+  return { ...p, days: { ...p.days, [day]: (p.days[day] ?? 0) + 1 } }
 }
 
 /** Stage that counts as fully learned for mastery: ~2 weeks of correct answers given when due */

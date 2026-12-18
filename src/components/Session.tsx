@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Card } from '../../shared/progress'
 import { useProgress } from '../lib/progress'
-import { recordAnswer } from '../lib/srs'
+import { countAnswer, recordAnswer } from '../lib/srs'
 import type { Task } from '../lib/tasks'
 import { BrushStroke, Enso } from './decor/Decor'
 import { Choice, Flash, Input, Reorder, RevealView } from './exercises/Exercises'
@@ -11,8 +11,12 @@ interface Feedback {
   given?: string
 }
 
-/** Runs a queue of tasks. Misses come back at the end of the session (once) and are due for review afterwards. */
-export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; title: string; exitTo: string; onAgain?: () => void }) {
+/**
+ * Runs a queue of tasks. Misses come back at the end of the session (once). Graded cards are recorded for spaced
+ * repetition (a missed core card joins the review queue); practice-only tasks just count toward today's answers.
+ * `notice` is shown with the results (and when there is nothing to practice).
+ */
+export function Session({ tasks, title, exitTo, onAgain, notice }: { tasks: Task[]; title: string; exitTo: string; onAgain?: () => void; notice?: ReactNode }) {
   const { p, update } = useProgress()
   const [queue, setQueue] = useState(tasks)
   const [i, setI] = useState(0)
@@ -32,7 +36,7 @@ export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; titl
   const onAnswer = (correct: boolean, given?: string) => {
     if (!first.current.has(task.key)) {
       first.current.set(task.key, { correct, before: p.srs[task.key], task })
-      update((prev) => recordAnswer(prev, task.key, correct))
+      update((prev) => (task.tier === 'practice' ? countAnswer(prev) : recordAnswer(prev, task.key, correct)))
     }
     if (!correct && !requeued.current.has(task.key)) {
       requeued.current.add(task.key)
@@ -47,12 +51,13 @@ export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; titl
     const f = first.current.get(task.key)
     if (f && !f.correct) {
       f.correct = true
-      update((prev) => {
-        const srs = { ...prev.srs }
-        if (f.before) srs[task.key] = f.before
-        else delete srs[task.key]
-        return recordAnswer({ ...prev, srs }, task.key, true)
-      })
+      if (task.tier !== 'practice')
+        update((prev) => {
+          const srs = { ...prev.srs }
+          if (f.before) srs[task.key] = f.before
+          else delete srs[task.key]
+          return recordAnswer({ ...prev, srs }, task.key, true)
+        })
     }
     if (requeued.current.has(task.key)) {
       requeued.current.delete(task.key)
@@ -73,15 +78,16 @@ export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; titl
 
   if (!tasks.length)
     return (
-      <div className="py-24 text-center">
-        <p className="font-display text-2xl">Nothing to practice here yet.</p>
-        <a href={exitTo} className="btn btn-ghost mt-6">
+      <div className="space-y-6 py-24 text-center">
+        <p className="font-display text-2xl">Nothing to practice here right now.</p>
+        {notice}
+        <a href={exitTo} className="btn btn-ghost">
           Back
         </a>
       </div>
     )
 
-  if (finished) return <Summary results={[...first.current.values()]} title={title} exitTo={exitTo} onAgain={onAgain} />
+  if (finished) return <Summary results={[...first.current.values()]} title={title} exitTo={exitTo} onAgain={onAgain} notice={notice} />
 
   const progress = i / queue.length
   const reveal = task.type === 'flash' ? undefined : task.type === 'reorder' ? { ja: task.answers[0], en: task.prompt.en } : task.reveal
@@ -123,7 +129,8 @@ export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; titl
                 </p>
               )}
               {reveal && <RevealView r={reveal} />}
-              {'explain' in task && task.explain && !fb.correct && <p className="mt-2 text-sm text-ink-2">{task.explain}</p>}
+              {/* usage questions always explain; conjugation shows its rule only after a miss */}
+              {'explain' in task && task.explain && (!fb.correct || task.type === 'choice') && <p className="mt-2 text-sm text-ink-2">{task.explain}</p>}
               <div className="mt-4 flex gap-2">
                 {!fb.correct && (task.type === 'input' || task.type === 'reorder') && (
                   <button type="button" onClick={overrule} className="btn btn-ghost px-3 text-base">
@@ -142,7 +149,7 @@ export function Session({ tasks, title, exitTo, onAgain }: { tasks: Task[]; titl
   )
 }
 
-function Summary({ results, title, exitTo, onAgain }: { results: { correct: boolean; task: Task }[]; title: string; exitTo: string; onAgain?: () => void }) {
+function Summary({ results, title, exitTo, onAgain, notice }: { results: { correct: boolean; task: Task }[]; title: string; exitTo: string; onAgain?: () => void; notice?: ReactNode }) {
   const right = results.filter((r) => r.correct).length
   const missed = results.filter((r) => !r.correct)
   const pct = results.length ? right / results.length : 0
@@ -164,7 +171,7 @@ function Summary({ results, title, exitTo, onAgain }: { results: { correct: bool
 
       {missed.length > 0 && (
         <div className="mt-10 text-left">
-          <p className="eyebrow mb-3">Added to your review queue</p>
+          <p className="eyebrow mb-3">{missed.some(({ task }) => task.tier === 'core') ? 'Missed · core cards come back in Review' : 'Missed'}</p>
           <ul className="space-y-2">
             {missed.map(({ task }) => {
               const r = task.type === 'flash' ? task.back : task.type === 'reorder' ? { ja: task.answers[0], en: task.prompt.en } : (task.reveal ?? {})
@@ -177,6 +184,8 @@ function Summary({ results, title, exitTo, onAgain }: { results: { correct: bool
           </ul>
         </div>
       )}
+
+      {notice && <div className="mt-8">{notice}</div>}
 
       <div className="mt-10 grid gap-3">
         {onAgain && (

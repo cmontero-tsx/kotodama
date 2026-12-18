@@ -40,7 +40,7 @@ export default function App() {
   else if (section === 'settings') page = <SettingsPage />
   else if (section === 'review') page = <Review />
   else if (section === 'lessons') page = <LessonsPage />
-  else if (lesson && section === 'practice') page = <Practice key={route.join('/')} lesson={lesson} mode={sub} />
+  else if (lesson && section === 'practice') page = <Practice key={route.join('/')} lesson={lesson} mode={sub} set={subId} />
   else if (lesson && sub === 'grammar') page = <GrammarPage key={subId} lesson={lesson} id={subId} />
   else if (lesson && sub === 'vocab') page = <VocabPage lesson={lesson} />
   else if (lesson && sub === 'kanji') page = <KanjiPage lesson={lesson} />

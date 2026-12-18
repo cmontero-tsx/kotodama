@@ -1,6 +1,6 @@
 import type { Progress } from '../../shared/progress'
-import type { Furi, GrammarPoint, Lesson, VocabItem } from '../lessons/types'
-import { conjugate, FORM_HINTS, wordsFor } from './conjugate'
+import type { Exercise, Furi, GrammarPoint, Lesson, VocabItem } from '../lessons/types'
+import { conjugate, FORM_HINTS, FORM_LABELS, pattern, wordsFor } from './conjugate'
 import { hasKanji, modelAnswer, reading, speechText, surface } from './furigana'
 
 export interface Prompt {
@@ -24,12 +24,34 @@ export interface Reveal {
   note?: string
 }
 
-export type Task =
-  | { key: string; type: 'flash'; prompt: Prompt; back: Reveal }
-  /** options[0] is correct; shuffled when shown */
-  | { key: string; type: 'choice'; prompt: Prompt; options: { ja?: Furi; en?: string }[]; explain?: string; reveal?: Reveal }
-  | { key: string; type: 'input'; prompt: Prompt; answers: Furi[]; explain?: string; reveal?: Reveal; kanaOnly?: boolean }
-  | { key: string; type: 'reorder'; prompt: Prompt; tiles: Furi[]; extra: Furi[]; answers: Furi[] }
+/**
+ * core: counts toward readiness, mastery and the review queue.
+ * optional: has its own schedule, but only comes up when you choose its mode (listening, Useful Expressions).
+ * practice: never recorded: self-graded flashcards, and recognition or audio variants of a card that is graded elsewhere.
+ */
+export type Tier = 'core' | 'optional' | 'practice'
+/** What a card exercises: the mixed drill balances each session across these */
+export type Skill = 'vocab' | 'reading' | 'grammar' | 'conj' | 'listening'
+
+interface Meta {
+  /** SRS key. Several tasks can share one: they are variants of the same card. */
+  key: string
+  tier: Tier
+  skill: Skill
+  /** read keys of the grammar points that must be opened before this card is introduced */
+  gate?: string[]
+  /** relative chance of this variant being shown when its card comes up (default 1) */
+  weight?: number
+}
+
+export type Task = Meta &
+  (
+    | { type: 'flash'; prompt: Prompt; back: Reveal }
+    /** options[0] is correct; shuffled when shown */
+    | { type: 'choice'; prompt: Prompt; options: { ja?: Furi; en?: string }[]; explain?: string; reveal?: Reveal }
+    | { type: 'input'; prompt: Prompt; answers: Furi[]; explain?: string; reveal?: Reveal; kanaOnly?: boolean }
+    | { type: 'reorder'; prompt: Prompt; tiles: Furi[]; extra: Furi[]; answers: Furi[] }
+  )
 
 export type ModeId =
   | 'flash-je'
@@ -52,12 +74,12 @@ export const MODES: { id: ModeId; title: string; sub: string; glyph: string }[] 
   { id: 'produce', title: 'Type it', sub: 'English → Japanese', glyph: '書' },
   { id: 'reading', title: 'Readings', sub: 'Kana for kanji words', glyph: '読' },
   { id: 'kanji', title: 'Kanji', sub: 'Meanings & readings', glyph: '字' },
-  { id: 'conj', title: 'Conjugation', sub: 'Build each form', glyph: '活' },
-  { id: 'cloze', title: 'Grammar cloze', sub: 'Fill the blank', glyph: '空' },
+  { id: 'conj', title: 'Conjugation', sub: 'One card per pattern', glyph: '活' },
+  { id: 'cloze', title: 'Grammar', sub: 'Form & usage', glyph: '空' },
   { id: 'build', title: 'Sentence builder', sub: 'Order the pieces', glyph: '組' },
   { id: 'translate', title: 'Translation', sub: 'Both directions', glyph: '訳' },
   { id: 'listen', title: 'Listening', sub: 'Japanese voice', glyph: '聴' },
-  { id: 'mixed', title: 'Mixed drill', sub: 'All of the above', glyph: '混' },
+  { id: 'mixed', title: 'Mixed drill', sub: 'Every core card, balanced', glyph: '混' },
 ]
 
 const shuffle = <T,>(a: T[]) => {
@@ -71,13 +93,22 @@ const shuffle = <T,>(a: T[]) => {
 export { shuffle }
 
 const sample = <T,>(a: T[], n: number) => shuffle(a).slice(0, n)
-const hash = (s: string) => {
-  let h = 5381
-  for (const c of s) h = (h * 33) ^ c.charCodeAt(0)
-  return (h >>> 0).toString(36)
+/** All variants of n randomly chosen cards */
+const sampleCards = (tasks: Task[], n: number) => {
+  const keys = new Set(sample([...new Set(tasks.map((t) => t.key))], n))
+  return tasks.filter((t) => keys.has(t.key))
+}
+/** A random variant, honoring `weight` */
+const weighted = (tasks: Task[]) => {
+  let r = Math.random() * tasks.reduce((s, t) => s + (t.weight ?? 1), 0)
+  return tasks.find((t) => (r -= t.weight ?? 1) < 0) ?? tasks[tasks.length - 1]
 }
 const stripTilde = (s: Furi) => s.replace(/^[～〜]/, '')
 const fill = (ja: Furi, part: Furi) => ja.replace('＿＿', part)
+
+/** Key under which a grammar point counts as opened (set by the grammar page) */
+export const readKey = (L: Lesson, pointId: string) => `${L.id}:g:${pointId}`
+export const isExtra = (L: Lesson, v: VocabItem) => !!L.vocabSets.find((s) => s.id === v.set)?.extra
 
 const POS_LABEL: Record<VocabItem['pos'], string> = {
   noun: 'noun',
@@ -104,106 +135,156 @@ function distractors<T>(pool: T[], self: T, similarity: (t: T) => number, n = 3)
 }
 
 // ——— vocab ———
+// Core words: meaning (graded multiple choice), production (typed) and reading (typed kana).
+// Useful Expressions are reference material: meaning only, and optional.
 function vocabTasks(L: Lesson) {
-  const out: Record<'mcJE' | 'mcEJ' | 'flashJE' | 'flashEJ' | 'type' | 'read' | 'listen' | 'dictate', Task[]> = {
-    mcJE: [], mcEJ: [], flashJE: [], flashEJ: [], type: [], read: [], listen: [], dictate: [],
+  const out: Record<'mcJE' | 'mcEJ' | 'flashJE' | 'flashEJ' | 'type' | 'read' | 'listen', Task[]> = {
+    mcJE: [], mcEJ: [], flashJE: [], flashEJ: [], type: [], read: [], listen: [],
   }
   for (const v of L.vocab) {
+    const extra = isExtra(L, v)
     const k = `${L.id}:v:${v.id}`
     const say = reading(stripTilde(v.ja))
     const similar = (o: VocabItem) => +(o.set === v.set) + +(posGroup(o.pos) === posGroup(v.pos))
     const wrong = distractors(L.vocab.filter((o) => !sameSense(o.en, v.en)), v, similar)
-    const typed = [stripTilde(v.ja), ...(v.alt ?? [])]
     const back = { ja: v.ja, en: v.en, note: [POS_LABEL[v.pos], v.note].filter(Boolean).join(' · ') }
-    out.mcJE.push({ key: `${k}:m`, type: 'choice', prompt: { label: 'What does this mean?', ja: v.ja, speak: say, big: true }, options: [v, ...wrong].map((o) => ({ en: o.en })), reveal: back })
-    out.listen.push({ key: `${k}:m`, type: 'choice', prompt: { label: 'Listen. What does it mean?', ja: v.ja, speak: say, audioOnly: true, big: true }, options: [v, ...wrong].map((o) => ({ en: o.en })), reveal: back })
-    out.flashJE.push({ key: `${k}:m`, type: 'flash', prompt: { label: 'Recall the meaning', ja: v.ja, speak: say, big: true }, back })
-    out.mcEJ.push({ key: `${k}:p`, type: 'choice', prompt: { label: 'Which word means…', en: v.en, hint: POS_LABEL[v.pos] }, options: [v, ...wrong].map((o) => ({ ja: o.ja })), reveal: back })
-    out.flashEJ.push({ key: `${k}:p`, type: 'flash', prompt: { label: 'Say it in Japanese', en: v.en, hint: POS_LABEL[v.pos] }, back })
-    out.type.push({ key: `${k}:p`, type: 'input', prompt: { label: 'Type it in Japanese', en: v.en, hint: POS_LABEL[v.pos] }, answers: typed, reveal: back })
-    out.dictate.push({ key: `${k}:d`, type: 'input', prompt: { label: 'Listen and type what you hear', ja: v.ja, speak: say, audioOnly: true }, answers: [stripTilde(v.ja)], reveal: back })
+    const meaning = [v, ...wrong].map((o) => ({ en: o.en }))
+    out.mcJE.push({ key: `${k}:m`, tier: extra ? 'optional' : 'core', skill: 'vocab', type: 'choice', prompt: { label: 'What does this mean?', ja: v.ja, speak: say, big: true }, options: meaning, reveal: back })
+    out.listen.push({ key: `${k}:m`, tier: 'practice', skill: 'listening', type: 'choice', prompt: { label: 'Listen. What does it mean?', ja: v.ja, speak: say, audioOnly: true, big: true }, options: meaning, reveal: back })
+    out.flashJE.push({ key: `${k}:m`, tier: 'practice', skill: 'vocab', type: 'flash', prompt: { label: 'Recall the meaning', ja: v.ja, speak: say, big: true }, back })
+    if (extra) continue
+    out.mcEJ.push({ key: `${k}:p`, tier: 'practice', skill: 'vocab', type: 'choice', prompt: { label: 'Which word means…', en: v.en, hint: POS_LABEL[v.pos] }, options: [v, ...wrong].map((o) => ({ ja: o.ja })), reveal: back })
+    out.flashEJ.push({ key: `${k}:p`, tier: 'practice', skill: 'vocab', type: 'flash', prompt: { label: 'Say it in Japanese', en: v.en, hint: POS_LABEL[v.pos] }, back })
+    out.type.push({ key: `${k}:p`, tier: 'core', skill: 'vocab', type: 'input', prompt: { label: 'Type it in Japanese', en: v.en, hint: POS_LABEL[v.pos] }, answers: [stripTilde(v.ja), ...(v.alt ?? [])], reveal: back })
+    // No speaker on reading cards: the audio would give the answer away (it plays in the feedback instead)
     if (hasKanji(surface(v.ja)))
-      out.read.push({ key: `${k}:r`, type: 'input', prompt: { label: 'Type the reading', ja: v.ja, furigana: 'none', hint: v.en, big: true, speak: say }, answers: [reading(stripTilde(v.ja))], reveal: back, kanaOnly: true })
+      out.read.push({ key: `${k}:r`, tier: 'core', skill: 'reading', type: 'input', prompt: { label: 'Type the reading', ja: v.ja, furigana: 'none', hint: v.en, big: true }, answers: [reading(stripTilde(v.ja))], reveal: back, kanaOnly: true })
   }
   return out
 }
 
 // ——— kanji ———
-function kanjiTasks(L: Lesson) {
+function kanjiTasks(L: Lesson, vocabRead: Task[]) {
   const meaning: Task[] = []
   const words: Task[] = []
+  /** kanji-word cards that duplicate a vocabulary reading card, mapped to that card */
+  const aliases = new Map<string, string>()
+  const vocabKey = new Map(vocabRead.map((t) => [surface(t.prompt.ja!), t]))
   for (const k of L.kanji) {
     const wrong = distractors(L.kanji, k, () => 0)
     const readings = [k.on.join('・'), k.kun.join('・')].filter(Boolean).join('　／　')
     meaning.push({
       key: `${L.id}:k:${k.char}`,
+      tier: 'core',
+      skill: 'reading',
       type: 'choice',
       prompt: { label: 'What does this kanji mean?', ja: k.char, big: true },
       options: [k, ...wrong].map((o) => ({ en: o.meaning })),
       reveal: { ja: k.words.map((w) => w.ja).join('・'), en: k.meaning, note: readings || undefined },
     })
-    for (const w of k.words)
+    for (const w of k.words) {
+      const key = `${L.id}:kw:${surface(w.ja)}`
+      const dup = vocabKey.get(surface(w.ja))
+      if (dup && dup.type === 'input' && dup.answers.includes(reading(w.ja))) {
+        aliases.set(key, dup.key)
+        continue
+      }
+      // A word listed under two kanji (色々, 手紙…) is one card
+      if (words.some((t) => t.key === key)) continue
       words.push({
-        key: `${L.id}:kw:${surface(w.ja)}`,
+        key,
+        tier: 'core',
+        skill: 'reading',
         type: 'input',
-        prompt: { label: 'Type the reading', ja: w.ja, furigana: 'none', hint: w.en, big: true, speak: reading(w.ja) },
+        prompt: { label: 'Type the reading', ja: w.ja, furigana: 'none', hint: w.en, big: true },
         answers: [reading(w.ja), ...(w.alt ?? [])],
         reveal: { ja: w.ja, en: w.en },
         kanaOnly: true,
       })
+    }
   }
-  // 色々 and 別々 appear under two kanji: keep one task per key
-  return { meaning, words: words.filter((t, i) => words.findIndex((u) => u.key === t.key) === i) }
+  return { meaning, words, aliases }
 }
 
 // ——— grammar ———
-function grammarTasks(L: Lesson, g: GrammarPoint) {
-  const ex: Task[] = []
+function grammarTasks(L: Lesson, g: GrammarPoint, lessonWords: Set<string>) {
+  const gate = (requires: string[] = []) => [readKey(L, g.id), ...requires.map((id) => readKey(L, id))]
+  const byKind: Record<Exercise['kind'], Task[]> = { choice: [], cloze: [], reorder: [], translate: [] }
   const all = L.grammar.flatMap((p) => p.examples)
   for (const e of g.exercises) {
-    const key = `${L.id}:g:${g.id}:${e.id}`
+    const meta = { key: `${L.id}:g:${g.id}:${e.id}`, tier: 'core', skill: 'grammar', gate: gate(e.requires) } as const
     if (e.kind === 'choice')
-      ex.push({ key, type: 'choice', prompt: { label: 'Choose what fits', ja: e.ja, en: e.en }, options: e.options.map((ja) => ({ ja })), explain: e.explain, reveal: { ja: fill(e.ja, e.options[0]), en: e.en } })
+      byKind.choice.push({ ...meta, type: 'choice', prompt: { label: 'Choose what fits best', ja: e.ja, en: e.en }, options: e.options.map((ja) => ({ ja })), explain: e.explain, reveal: { ja: fill(e.ja, e.options[0]), en: e.en } })
     else if (e.kind === 'cloze')
-      ex.push({ key, type: 'input', prompt: { label: 'Fill in the blank', ja: e.ja, en: e.en, hint: e.hint }, answers: e.answers, explain: e.explain, reveal: { ja: fill(e.ja, modelAnswer(e.answers[0])), en: e.en } })
+      byKind.cloze.push({ ...meta, type: 'input', prompt: { label: 'Fill in the blank', ja: e.ja, en: e.en, hint: e.hint }, answers: e.answers, explain: e.explain, reveal: { ja: fill(e.ja, modelAnswer(e.answers[0])), en: e.en } })
     else if (e.kind === 'reorder')
-      ex.push({ key, type: 'reorder', prompt: { label: 'Build the sentence', en: e.en }, tiles: e.tiles, extra: e.extra ?? [], answers: [e.tiles.join(''), ...(e.alt ?? [])] })
-    else ex.push({ key, type: 'input', prompt: { label: 'Translate into Japanese', en: e.en, hint: e.hint }, answers: e.answers, reveal: { ja: modelAnswer(e.answers[0]), en: e.en } })
+      byKind.reorder.push({ ...meta, type: 'reorder', prompt: { label: 'Build the sentence', en: e.en }, tiles: e.tiles, extra: e.extra ?? [], answers: [e.tiles.join(''), ...(e.alt ?? [])] })
+    else byKind.translate.push({ ...meta, type: 'input', prompt: { label: 'Translate into Japanese', en: e.en, hint: e.hint }, answers: e.answers, reveal: { ja: modelAnswer(e.answers[0]), en: e.en } })
   }
+  // One card per form family × pattern; each variant is one word in one form of the family.
   const conj: Task[] = (g.drill ?? []).flatMap((d) =>
-    wordsFor(L.conjWords, d.types, d.form).map((w): Task => {
-      const ans = conjugate(w.ja, w.type, d.form)
-      return {
-        key: `${L.id}:c:${d.form}:${surface(w.ja)}`,
-        type: 'input',
-        prompt: { label: `Make it ${d.label}`, ja: w.ja, en: w.en, hint: FORM_HINTS[d.form], big: true },
-        answers: [ans],
-        reveal: { ja: modelAnswer(ans) },
-      }
-    }),
+    d.forms.flatMap((form) =>
+      wordsFor(L.conjWords, d.types, form)
+        .filter((w) => !d.patterns || d.patterns.includes(pattern(w, form)))
+        .map((w): Task => {
+          const ans = conjugate(w.ja, w.type, form)
+          return {
+            key: `${L.id}:cp:${d.forms[0]}:${pattern(w, form)}`,
+            tier: 'core',
+            skill: 'conj',
+            gate: gate(),
+            weight: lessonWords.has(surface(w.ja)) ? 2 : 1,
+            type: 'input',
+            prompt: { label: `Make it ${FORM_LABELS[form]}`, ja: w.ja, en: w.en, big: true },
+            answers: [ans],
+            explain: FORM_HINTS[form],
+            reveal: { ja: modelAnswer(ans) },
+          }
+        }),
+    ),
   )
   const listen: Task[] = g.examples.map((x) => ({
-    key: `${L.id}:x:${g.id}:${hash(x.ja)}`,
+    key: `${L.id}:x:${g.id}:${x.id}`,
+    tier: 'optional',
+    skill: 'listening',
+    gate: gate(),
     type: 'choice',
     prompt: { label: 'Listen. What was said?', ja: x.ja, speak: speechText(x.ja), audioOnly: true },
     options: [x, ...distractors(all, x, () => 0)].map((o) => ({ en: o.en })),
     reveal: { ja: x.ja, en: x.en },
   }))
+  // Self-graded, and the grammar page already shows the English: practice only
   const read: Task[] = g.examples.map((x) => ({
-    key: `${L.id}:t:${g.id}:${hash(x.ja)}`,
+    key: `${L.id}:t:${g.id}:${x.id}`,
+    tier: 'practice',
+    skill: 'grammar',
+    gate: gate(),
     type: 'flash',
     prompt: { label: 'What does this mean?', ja: x.ja, speak: speechText(x.ja) },
     back: { en: x.en, note: x.note },
   }))
-  return { ex, conj, listen, read }
+  return { ...byKind, ex: [...byKind.cloze, ...byKind.choice, ...byKind.reorder, ...byKind.translate], conj, listen, read }
 }
 
+export interface LessonTasks {
+  byMode: Record<ModeId, Task[]>
+  byPoint: Record<string, Task[]>
+  /** what "ready for the next lesson" is judged on */
+  coreKeys: string[]
+  /** retired key → the key that replaced it (for carrying progress over) */
+  aliases: Map<string, string>
+}
+
+const cache = new WeakMap<Lesson, LessonTasks>()
+
 /** Every task for a lesson, grouped by practice mode. */
-export function lessonTasks(L: Lesson) {
+export function lessonTasks(L: Lesson): LessonTasks {
+  const hit = cache.get(L)
+  if (hit) return hit
   const v = vocabTasks(L)
-  const k = kanjiTasks(L)
-  const g = L.grammar.map((p) => grammarTasks(L, p))
-  const ex = g.flatMap((x) => x.ex)
+  const k = kanjiTasks(L, v.read)
+  const lessonWords = new Set(L.vocab.map((w) => surface(stripTilde(w.ja))))
+  const g = L.grammar.map((p) => grammarTasks(L, p, lessonWords))
   const byMode: Record<ModeId, Task[]> = {
     'flash-je': v.flashJE,
     'flash-ej': v.flashEJ,
@@ -212,30 +293,28 @@ export function lessonTasks(L: Lesson) {
     reading: [...v.read, ...k.words],
     kanji: [...k.meaning, ...k.words],
     conj: g.flatMap((x) => x.conj),
-    cloze: ex.filter((t) => t.type === 'choice' || (t.type === 'input' && t.prompt.label === 'Fill in the blank')),
-    build: ex.filter((t) => t.type === 'reorder'),
-    translate: [...ex.filter((t) => t.prompt.label === 'Translate into Japanese'), ...g.flatMap((x) => x.read)],
-    listen: [...v.listen, ...v.dictate, ...g.flatMap((x) => x.listen)],
+    cloze: g.flatMap((x) => [...x.cloze, ...x.choice]),
+    build: g.flatMap((x) => x.reorder),
+    translate: g.flatMap((x) => [...x.translate, ...x.read]),
+    listen: [...v.listen, ...g.flatMap((x) => x.listen)],
     mixed: [],
   }
-  const extra = new Set(L.vocab.filter((w) => L.vocabSets.find((s) => s.id === w.set)?.extra).map((w) => `${L.id}:v:${w.id}:`))
-  const core = (t: Task) => !extra.has(t.key.slice(0, t.key.lastIndexOf(':') + 1))
-  byMode.mixed = [...v.mcJE, ...v.type, ...v.read].filter(core).concat(k.meaning, ex, g.flatMap((x) => [...x.conj, ...x.listen]))
-  const byPoint = Object.fromEntries(
-    L.grammar.map((p, i) => [p.id, [...g[i].ex, ...sample(g[i].conj, 5), ...sample(g[i].listen, 2), ...sample(g[i].read, 2)]]),
-  )
-  // What "ready for the next lesson" is judged on: everything except listening-only cards and useful expressions
-  const coreModes: ModeId[] = ['meaning', 'produce', 'reading', 'kanji', 'conj', 'cloze', 'build', 'translate']
-  const coreKeys = [...new Set(coreModes.flatMap((m) => byMode[m]).filter(core).map((t) => t.key))]
-  return { byMode, byPoint, coreKeys }
+  // The mixed drill is a complete route through the core (graded variants only, nothing audio-only)
+  byMode.mixed = [...v.mcJE, ...v.type, ...v.read, ...k.meaning, ...k.words, ...g.flatMap((x) => [...x.ex, ...x.conj])].filter((t) => t.tier === 'core')
+  const byPoint = Object.fromEntries(L.grammar.map((p, i) => [p.id, [...g[i].ex, ...sampleCards(g[i].conj, 4), ...sample(g[i].listen, 2), ...sample(g[i].read, 2)]]))
+  const coreKeys = [...new Set(Object.values(byMode).flat().filter((t) => t.tier === 'core').map((t) => t.key))]
+  const out = { byMode, byPoint, coreKeys, aliases: k.aliases }
+  cache.set(L, out)
+  return out
 }
 
-/** key → all task variants (for reviews) */
+/** key → its graded variants (for reviews). Keys with no graded variant (practice only) are not listed. */
 export function taskIndex(lessons: Lesson[]) {
   const map = new Map<string, Task[]>()
   for (const L of lessons) {
     const { byMode } = lessonTasks(L)
     for (const t of Object.values(byMode).flat()) {
+      if (t.tier === 'practice') continue
       const list = map.get(t.key) ?? []
       if (!list.includes(t)) list.push(t)
       map.set(t.key, list)
@@ -244,36 +323,89 @@ export function taskIndex(lessons: Lesson[]) {
   return map
 }
 
-/** Prefer due, then new, then weakest; avoid two variants of the same card in one session. */
-export function pickTasks(tasks: Task[], n: number, p: Progress, now = Date.now()) {
-  const score = (t: Task) => {
-    const c = p.srs[t.key]
-    return (!c ? 1 : c.d <= now ? 0 : 2 + c.s / 10) + Math.random() * 0.9
-  }
-  const seen = new Set<string>()
-  const out: Task[] = []
-  for (const t of [...tasks].sort((a, b) => score(a) - score(b))) {
-    if (seen.has(t.key)) continue
-    seen.add(t.key)
-    out.push(t)
-    if (out.length >= n) break
-  }
-  return shuffle(out)
+export const isCoreKey = (index: Map<string, Task[]>, key: string) => index.get(key)?.[0].tier === 'core'
+
+/** Mixed-drill share of each skill (out of 12) */
+const MIX: Partial<Record<Skill, number>> = { vocab: 3, reading: 3, grammar: 4, conj: 2 }
+
+export interface PickOptions {
+  /** new core cards still allowed today */
+  newLeft?: number
+  /** grammar points opened (Progress.read); omit to ignore gating */
+  read?: Record<string, number>
+  /** spread the session across skills (mixed drill) */
+  balance?: boolean
 }
 
-/** Due cards, oldest first, each shown with a random non-flashcard variant. */
+export interface Picked {
+  tasks: Task[]
+  /** new cards left out because today's new-card limit was reached */
+  capped: number
+  /** new cards left out because their grammar point hasn't been opened */
+  gated: number
+}
+
+/**
+ * Due cards first, then new cards in list (textbook) order, then the weakest. One variant per card.
+ * New core cards are limited by `newLeft`; new grammar cards wait until their point has been opened.
+ */
+export function pickTasks(tasks: Task[], n: number, p: Progress, opts: PickOptions = {}, now = Date.now()): Picked {
+  const { newLeft = Infinity, read, balance } = opts
+  const groups = new Map<string, Task[]>()
+  for (const t of tasks) groups.set(t.key, [...(groups.get(t.key) ?? []), t])
+  const keys = [...groups.keys()]
+  let gated = 0
+  const cands: { key: string; score: number; isNew: boolean; skill: Skill }[] = []
+  keys.forEach((key, i) => {
+    const vs = groups.get(key)!
+    const tracked = vs.some((t) => t.tier !== 'practice')
+    const c = tracked ? p.srs[key] : undefined
+    if (!c && read && vs[0].gate?.some((g) => !read[g])) return void gated++
+    const score = !tracked ? 1.5 + Math.random() * 0.9 : !c ? 1 + (i / keys.length) * 0.9 : c.d <= now ? Math.random() * 0.9 : 2 + c.s / 10 + Math.random() * 0.9
+    cands.push({ key, score, isNew: tracked && !c && vs[0].tier === 'core', skill: vs[0].skill })
+  })
+  cands.sort((a, b) => a.score - b.score)
+  const out = new Set<string>()
+  const count: Partial<Record<Skill, number>> = {}
+  let fresh = 0
+  const take = (quota?: (s: Skill) => number) => {
+    for (const c of cands) {
+      if (out.size >= n) return
+      if (out.has(c.key)) continue
+      if (quota && (count[c.skill] ?? 0) >= quota(c.skill)) continue
+      if (c.isNew && fresh >= newLeft) continue
+      out.add(c.key)
+      count[c.skill] = (count[c.skill] ?? 0) + 1
+      if (c.isNew) fresh++
+    }
+  }
+  if (balance) take((s) => Math.round((n * (MIX[s] ?? 0)) / 12))
+  take()
+  // New cards the daily limit held back (offered as "Learn more now")
+  const capped = fresh >= newLeft ? cands.filter((c) => c.isNew && !out.has(c.key)).length : 0
+  const pick = (vs: Task[]) => weighted(vs.some((t) => t.tier !== 'practice') ? vs.filter((t) => t.tier !== 'practice') : vs)
+  return { tasks: shuffle([...out].map((key) => pick(groups.get(key)!))), capped, gated }
+}
+
+/** Due core cards, oldest first, each shown with a random graded variant. */
 export function reviewTasks(index: Map<string, Task[]>, p: Progress, n: number, tts: boolean, now = Date.now()) {
   return Object.entries(p.srs)
-    .filter(([key, c]) => c.d <= now && index.has(key))
+    .filter(([key, c]) => c.d <= now && isCoreKey(index, key))
     .sort((a, b) => a[1].d - b[1].d)
     .slice(0, n)
     .map(([key]) => {
       const vs = index.get(key)!
-      const pool = vs.filter((t) => t.type !== 'flash' && (tts || !t.prompt.audioOnly))
-      const pick = pool.length ? pool : vs
-      return pick[Math.floor(Math.random() * pick.length)]
+      const pool = vs.filter((t) => tts || !t.prompt.audioOnly)
+      return weighted(pool.length ? pool : vs)
     })
 }
 
-export const dueCount = (index: Map<string, Task[]>, p: Progress, now = Date.now()) =>
-  Object.entries(p.srs).filter(([key, c]) => c.d <= now && index.has(key)).length
+/** Due core cards (optionally only those matching `only`) */
+export const dueCount = (index: Map<string, Task[]>, p: Progress, now = Date.now(), only?: (key: string) => boolean) =>
+  Object.entries(p.srs).filter(([key, c]) => c.d <= now && isCoreKey(index, key) && (!only || only(key))).length
+
+/** New core cards first answered today */
+export function introducedToday(index: Map<string, Task[]>, p: Progress, now = Date.now()) {
+  const start = new Date(now).setHours(0, 0, 0, 0)
+  return Object.entries(p.srs).filter(([key, c]) => (c.f ?? 0) >= start && isCoreKey(index, key)).length
+}

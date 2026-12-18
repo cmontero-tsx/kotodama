@@ -4,6 +4,7 @@ import type { Lesson } from '../lessons/types'
 import { useProgress } from '../lib/progress'
 import { href } from '../lib/router'
 import { dayKey, mastery, streak } from '../lib/srs'
+import { isCoreKey, lessonTasks } from '../lib/tasks'
 import { BrushStroke, Enso, InkMountains } from './decor/Decor'
 import { Ja } from './Ja'
 
@@ -11,10 +12,10 @@ const NUMERALS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八',
 /** 12 → 十二 */
 export const kanjiNumber = (n: number) => (n <= 10 ? NUMERALS[n] : n < 20 ? '十' + NUMERALS[n - 10] : NUMERALS[Math.floor(n / 10)] + '十' + (n % 10 ? NUMERALS[n % 10] : ''))
 
+/** Mastery of the lesson's core cards (what readiness is judged on) */
 export function useLessonStats(L: Lesson) {
   const { p } = useProgress()
-  const keys = [...INDEX.keys()].filter((k) => k.startsWith(L.id + ':'))
-  return mastery(keys, p.srs)
+  return mastery(lessonTasks(L).coreKeys, p.srs)
 }
 
 function greeting() {
@@ -29,7 +30,7 @@ export function Home() {
   const days = streak(p.days)
   const today = p.days[dayKey()] ?? 0
   const nextDue = Object.entries(p.srs)
-    .filter(([k, c]) => c.d > now && INDEX.has(k))
+    .filter(([k, c]) => c.d > now && isCoreKey(INDEX, k))
     .reduce((m, [, c]) => Math.min(m, c.d), Infinity)
   const current = lessons.at(-1)!
   const [hello, helloEn] = greeting()
@@ -49,7 +50,7 @@ export function Home() {
       <section className="grid grid-cols-3 gap-3 text-center">
         <Stat value={days} label={days === 1 ? 'day streak' : 'day streak'} glyph="連" />
         <Stat value={today} label="answers today" glyph="今" />
-        <Stat value={Object.keys(p.srs).length} label="cards learned" glyph="覚" />
+        <Stat value={Object.keys(p.srs).filter((k) => INDEX.has(k)).length} label="cards learned" glyph="覚" />
       </section>
 
       <section className="card relative overflow-hidden p-5">

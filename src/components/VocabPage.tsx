@@ -80,10 +80,10 @@ export function VocabPage({ lesson: L }: { lesson: Lesson }) {
       </ul>
 
       <div className="grid grid-cols-2 gap-3">
-        <a href={href('practice', L.id, 'flash-je')} className="btn btn-ghost">
+        <a href={set === 'all' ? href('practice', L.id, 'flash-je') : href('practice', L.id, 'flash-je', set)} className="btn btn-ghost">
           Flashcards
         </a>
-        <a href={href('practice', L.id, 'meaning')} className="btn btn-ink">
+        <a href={set === 'all' ? href('practice', L.id, 'meaning') : href('practice', L.id, 'meaning', set)} className="btn btn-ink">
           Quiz me
         </a>
       </div>

@@ -1,4 +1,5 @@
-import type { ConjForm, ConjType, ConjWord, Furi } from '../lessons/types'
+import type { ConjForm, ConjPattern, ConjType, ConjWord, Furi } from '../lessons/types'
+import { reading } from './furigana'
 
 // Conjugation on furigana markup. The word must end in plain kana okurigana (e.g. `{食|た}べる`),
 // except 来る, which is special-cased because its kanji reading changes.
@@ -63,6 +64,7 @@ const plainNa = (w: Furi, t: ConjType) => (t === 'na' || t === 'noun' ? w + 'な
 /** Returns the answer pattern for a form (may contain [a/b] alternatives, see compileAnswer). */
 export function conjugate(w: Furi, t: ConjType, form: ConjForm): Furi {
   const isVerb = t === 'u' || t === 'ru' || t === 'suru' || t === 'kuru'
+  const hou = '[ほう/{方|ほう}]がいい(です)(よ)'
   switch (form) {
     case 'tai': return stem(w, t) + 'たい(です)'
     case 'takunai': return stem(w, t) + '[たくない(です)/たくありません]'
@@ -78,15 +80,35 @@ export function conjugate(w: Furi, t: ConjType, form: ConjForm): Furi {
       const base = isVerb ? stem(w, t) : t === 'i' ? (w.endsWith('いい') ? dropLast(w, 2) + 'よ' : dropLast(w)) : w
       return base + (form === 'sugiru' ? 'すぎる' : 'すぎました')
     }
-    case 'ta-hougaii': return ta(w, t) + 'ほうがいい(です)(よ)'
-    case 'nai-hougaii': return nai(w, t) + 'ほうがいい(です)(よ)'
+    case 'ta-hougaii': return ta(w, t) + hou
+    case 'nai-hougaii': return nai(w, t) + hou
     case 'node': return plainNa(w, t) + 'ので'
-    case 'nakereba': return dropLast(nai(w, t)) + 'ければ[いけません/いけない]'
-    case 'nakya': return dropLast(nai(w, t)) + 'きゃ[いけない/いけません/]'
-    case 'deshouka': return w + 'でしょうか'
+    case 'nakereba': return dropLast(nai(w, t)) + 'ければ[いけません/いけない(です)/なりません/ならない(です)]'
+    case 'nakya': return dropLast(nai(w, t)) + 'きゃ[いけない(です)/いけません/ならない/]'
   }
 }
 
+/** Shown in the prompt: "Make it ～すぎました" */
+export const FORM_LABELS: Record<ConjForm, string> = {
+  tai: '～たい',
+  takunai: '～たくない',
+  takatta: '～たかった',
+  tari: '～たり',
+  takoto: '～たことがある',
+  takotonai: '～たことがない',
+  ndesu: '～んです',
+  'nai-ndesu': '～ないんです',
+  'ta-ndesu': '～たんです',
+  sugiru: '～すぎる',
+  sugimashita: '～すぎました',
+  'ta-hougaii': '～たほうがいいです',
+  'nai-hougaii': '～ないほうがいいです',
+  node: '～ので',
+  nakereba: '～なければいけません',
+  nakya: '～なきゃいけない',
+}
+
+/** The rule, shown after a wrong answer (not before: the card tests whether you know it) */
 export const FORM_HINTS: Record<ConjForm, string> = {
   tai: 'stem + たい',
   takunai: 'stem + たくない',
@@ -94,18 +116,59 @@ export const FORM_HINTS: Record<ConjForm, string> = {
   tari: 'た-form + り',
   takoto: 'た-form + ことがある',
   takotonai: 'た-form + ことがない',
-  ndesu: 'plain form + んです',
+  ndesu: 'plain form + んです (nouns and な-adjectives take な)',
   'nai-ndesu': 'ない-form + んです',
   'ta-ndesu': 'た-form + んです',
-  sugiru: 'stem + すぎる',
-  sugimashita: 'stem + すぎました',
+  sugiru: 'stem + すぎる (い-adjectives drop い; いい → よすぎる)',
+  sugimashita: 'stem + すぎました (い-adjectives drop い; いい → よすぎました)',
   'ta-hougaii': 'た-form + ほうがいいです',
   'nai-hougaii': 'ない-form + ほうがいいです',
-  node: 'plain form + ので',
+  node: 'plain form + ので (nouns and な-adjectives take な)',
   nakereba: 'ない → なければいけません',
   nakya: 'ない → なきゃいけない',
-  deshouka: 'plain form + でしょうか',
 }
+
+/** Which form of the word each form is built on: it decides which words conjugate alike. */
+const BUILT_ON: Record<ConjForm, 'stem' | 'ta' | 'nai' | 'plain'> = {
+  tai: 'stem',
+  takunai: 'stem',
+  takatta: 'stem',
+  sugiru: 'stem',
+  sugimashita: 'stem',
+  tari: 'ta',
+  takoto: 'ta',
+  takotonai: 'ta',
+  'ta-ndesu': 'ta',
+  'ta-hougaii': 'ta',
+  'nai-ndesu': 'nai',
+  'nai-hougaii': 'nai',
+  nakereba: 'nai',
+  nakya: 'nai',
+  ndesu: 'plain',
+  node: 'plain',
+}
+
+/**
+ * The conjugation pattern a word follows for a form. Words split into separate patterns only where the
+ * form really changes them differently (e.g. the た-form splits う-verbs by ending; the stem doesn't).
+ */
+export function pattern(w: ConjWord, form: ConjForm): ConjPattern {
+  const kana = reading(w.ja)
+  if (w.type === 'i') return kana.endsWith('いい') ? 'ii' : 'i'
+  if (w.type !== 'u') return w.type
+  const end = kana.at(-1)!
+  const on = BUILT_ON[form]
+  if (on === 'ta') {
+    if (isIku(w.ja)) return 'iku'
+    if (end === 'る') return 'u-ru'
+    return end === 'く' ? 'u-ku' : end === 'ぐ' ? 'u-gu' : end === 'す' ? 'u-su' : end === 'う' || end === 'つ' ? 'u-tsu' : 'u-mu'
+  }
+  if (on === 'nai') return kana.endsWith('ある') ? 'aru' : end === 'る' ? 'u-ru' : end === 'う' ? 'u-u' : 'u'
+  return end === 'る' ? 'u-ru' : 'u'
+}
+
+/** Patterns that only ever have one word (irregulars): a single fixed word is expected there */
+export const IRREGULAR: ConjPattern[] = ['kuru', 'iku', 'ii', 'aru']
 
 export const wordsFor = (words: ConjWord[], types: ConjType[], form: ConjForm) =>
   words.filter((w) => types.includes(w.type) && !w.skip?.includes(form))

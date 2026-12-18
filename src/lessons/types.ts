@@ -29,6 +29,8 @@ export interface KanjiItem {
 }
 
 export interface Example {
+  /** stable id, unique within the grammar point (the SRS key of its listening card). Existing ids are the old text hashes: keep them when editing the sentence. */
+  id: string
   ja: Furi
   en: string
   note?: string
@@ -44,15 +46,21 @@ export interface ConjWord {
   skip?: ConjForm[]
 }
 
-export type Exercise =
-  /** Multiple choice; options[0] is correct (shuffled at runtime). `＿＿` marks the blank. */
-  | { id: string; kind: 'choice'; ja: Furi; en?: string; options: Furi[]; explain?: string }
+/**
+ * Each kind has one job (see README › Question bank):
+ * `cloze` = form, `choice` = usage/contrast (pick what fits the situation), `translate` = production, `reorder` = sentence building.
+ * `requires`: other grammar points of this lesson the learner must have opened before this card is introduced.
+ */
+export type Exercise = { id: string; requires?: string[] } & (
+  /** Multiple choice; options[0] is correct (shuffled at runtime). `＿＿` marks the blank. `en` sets the scene. */
+  | { kind: 'choice'; ja: Furi; en?: string; options: Furi[]; explain: string }
   /** Type the missing part. `＿＿` marks the blank. */
-  | { id: string; kind: 'cloze'; ja: Furi; en?: string; answers: Furi[]; hint?: string; explain?: string }
+  | { kind: 'cloze'; ja: Furi; en?: string; answers: Furi[]; hint?: string; explain?: string }
   /** Build the sentence from tiles (given in the correct order). `alt` = other accepted full sentences. */
-  | { id: string; kind: 'reorder'; en: string; tiles: Furi[]; extra?: Furi[]; alt?: Furi[] }
+  | { kind: 'reorder'; en: string; tiles: Furi[]; extra?: Furi[]; alt?: Furi[] }
   /** Translate English → Japanese (typed). answers[0] is the model answer. */
-  | { id: string; kind: 'translate'; en: string; answers: Furi[]; hint?: string }
+  | { kind: 'translate'; en: string; answers: Furi[]; hint?: string }
+)
 
 export interface GrammarPoint {
   id: string
@@ -66,8 +74,11 @@ export interface GrammarPoint {
   examples: Example[]
   notes?: string[]
   exercises: Exercise[]
-  /** conjugation drill for this point: which form to produce from each word */
-  drill?: { form: ConjForm; label: string; types: ConjType[] }[]
+  /**
+   * Conjugation drill: one card per form family × conjugation pattern, showing a different word each time.
+   * `forms` in one entry share a card (e.g. すぎる/すぎました); `patterns` limits which patterns get a card.
+   */
+  drill?: { forms: ConjForm[]; types: ConjType[]; patterns?: ConjPattern[] }[]
 }
 
 export type ConjForm =
@@ -87,7 +98,14 @@ export type ConjForm =
   | 'node'
   | 'nakereba'
   | 'nakya'
-  | 'deshouka'
+
+/** How a word changes for a form (see conjugate.ts `pattern`). Words with the same pattern share a card. */
+export type ConjPattern =
+  | 'ru' | 'suru' | 'kuru' | 'i' | 'ii' | 'na' | 'noun'
+  /** う-verbs: `u` = regular, `u-ru` = ends in る (easily mistaken for a る-verb), `u-u` = う → わ in the ない-form, `aru` = ある → ない */
+  | 'u' | 'u-ru' | 'u-u' | 'aru'
+  /** た-form groups: く → いた, ぐ → いだ, す → した, う/つ → った, ぬ/ぶ/む → んだ, 行く → 行った */
+  | 'u-ku' | 'u-gu' | 'u-su' | 'u-tsu' | 'u-mu' | 'iku'
 
 export interface Lesson {
   id: string
@@ -97,11 +115,14 @@ export interface Lesson {
   number: number
   title: string
   titleJa: Furi
-  /** `extra` sets are supplementary (Useful Expressions): practiced everywhere except the mixed drill */
+  /** `extra` sets are reference material (Useful Expressions): recognition practice only, never part of the core */
   vocabSets: { id: string; title: string; extra?: boolean }[]
   vocab: VocabItem[]
   kanji: KanjiItem[]
   grammar: GrammarPoint[]
-  /** extra words (from earlier lessons) used in conjugation drills */
+  /**
+   * Words for the conjugation drills: this lesson's verbs/adjectives plus review words, so every pattern has
+   * several words to rotate through. Adding words adds no cards.
+   */
   conjWords: ConjWord[]
 }

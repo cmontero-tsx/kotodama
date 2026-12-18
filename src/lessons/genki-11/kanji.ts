@@ -10,9 +10,7 @@ export const kanji: KanjiItem[] = [
     kun: ['て'],
     words: [
       { ja: '{手|て}', en: 'hand' },
-      { ja: '{手紙|てがみ}', en: 'letter' },
       { ja: '{上手|じょうず}', en: 'skillful; good at' },
-      { ja: '{歌手|かしゅ}', en: 'singer' },
     ],
   },
   {
@@ -23,7 +21,6 @@ export const kanji: KanjiItem[] = [
     words: [
       { ja: '{紙|かみ}', en: 'paper' },
       { ja: '{手紙|てがみ}', en: 'letter' },
-      { ja: '{和紙|わし}', en: 'Japanese paper (washi)' },
     ],
   },
   {
@@ -34,7 +31,6 @@ export const kanji: KanjiItem[] = [
     words: [
       { ja: '{好|す}き', en: 'to like' },
       { ja: '{大好|だいす}き', en: 'to love; really like' },
-      { ja: '{好物|こうぶつ}', en: 'favorite food' },
     ],
   },
   {
@@ -44,9 +40,7 @@ export const kanji: KanjiItem[] = [
     kun: ['ちか・い'],
     words: [
       { ja: '{近|ちか}い', en: 'near; close' },
-      { ja: '{近|ちか}く', en: 'nearby' },
       { ja: '{最近|さいきん}', en: 'recently' },
-      { ja: '{近所|きんじょ}', en: 'neighborhood' },
     ],
   },
   {
@@ -78,7 +72,6 @@ export const kanji: KanjiItem[] = [
     words: [
       { ja: '{病院|びょういん}', en: 'hospital' },
       { ja: '{大学院|だいがくいん}', en: 'graduate school' },
-      { ja: '{入院|にゅういん}', en: 'being hospitalized' },
     ],
   },
   {
@@ -99,7 +92,6 @@ export const kanji: KanjiItem[] = [
     words: [
       { ja: '{映画|えいが}', en: 'movie' },
       { ja: '{漫画|まんが}', en: 'manga; comics' },
-      { ja: '{画家|がか}', en: 'painter' },
     ],
   },
   {
@@ -108,7 +100,6 @@ export const kanji: KanjiItem[] = [
     on: ['カ'],
     kun: ['うた', 'うた・う'],
     words: [
-      { ja: '{歌|うた}', en: 'song' },
       { ja: '{歌|うた}う', en: 'to sing' },
       { ja: '{歌手|かしゅ}', en: 'singer' },
     ],
@@ -131,7 +122,6 @@ export const kanji: KanjiItem[] = [
     words: [
       { ja: '{所|ところ}', en: 'place' },
       { ja: '{台所|だいどころ}', en: 'kitchen' },
-      { ja: '{近所|きんじょ}', en: 'neighborhood' },
     ],
   },
   {

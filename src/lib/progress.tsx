@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyProgress, merge, normalize, type Progress, type Settings } from '../../shared/progress'
+import { lessons } from '../lessons'
+import { migrate } from './migrate'
 import { recordAnswer } from './srs'
 
 const KEY = 'kotodama-progress-v1'
 
 function load(): Progress {
   try {
-    return normalize(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
+    return migrate(normalize(JSON.parse(localStorage.getItem(KEY) ?? 'null')), lessons)
   } catch {
     return emptyProgress()
   }
@@ -62,7 +64,12 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
       if (!res.ok) throw new Error(String(res.status))
       const data = (await res.json()) as { email: string; progress: unknown }
       setEmail(data.email)
-      setP((prev) => merge(prev, normalize(data.progress)))
+      setP((prev) => {
+        const merged = merge(prev, normalize(data.progress))
+        const next = migrate(merged, lessons)
+        if (next !== merged) dirty.current = true // send the carried-over cards back to the server
+        return next
+      })
       setSync('ok')
     } catch {
       dirty.current = true

@@ -14,7 +14,8 @@ export const lesson: Lesson = {
   vocab,
   kanji,
   grammar,
-  // Words for the conjugation drills: this lesson's verbs/adjectives plus common review words.
+  // Words for the conjugation drills: this lesson's verbs/adjectives plus review words, so each pattern rotates
+  // through several words. `skip` leaves out combinations that would make an odd sentence.
   conjWords: [
     { ja: '{歩|ある}く', type: 'u', en: 'to walk' },
     { ja: '{払|はら}う', type: 'u', en: 'to pay', skip: ['sugiru', 'sugimashita'] },
@@ -37,6 +38,14 @@ export const lesson: Lesson = {
     { ja: '{遊|あそ}ぶ', type: 'u', en: 'to play; to hang out' },
     { ja: '{使|つか}う', type: 'u', en: 'to use' },
     { ja: '{働|はたら}く', type: 'u', en: 'to work' },
+    { ja: '{書|か}く', type: 'u', en: 'to write' },
+    { ja: '{急|いそ}ぐ', type: 'u', en: 'to hurry' },
+    { ja: '{返|かえ}す', type: 'u', en: 'to return (a thing)', skip: ['sugiru', 'sugimashita'] },
+    { ja: '{持|も}つ', type: 'u', en: 'to carry; to hold' },
+    { ja: '{読|よ}む', type: 'u', en: 'to read' },
+    { ja: '{作|つく}る', type: 'u', en: 'to make' },
+    { ja: '{走|はし}る', type: 'u', en: 'to run' },
+    { ja: '{入|はい}る', type: 'u', en: 'to enter; to take (a bath)', skip: ['sugiru', 'sugimashita'] },
     { ja: '{食|た}べる', type: 'ru', en: 'to eat' },
     { ja: '{寝|ね}る', type: 'ru', en: 'to sleep' },
     { ja: '{起|お}きる', type: 'ru', en: 'to get up', skip: ['sugiru', 'sugimashita'] },

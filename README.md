@@ -9,6 +9,7 @@ It runs on Cloudflare Workers behind Cloudflare Access (Google sign-in), with pr
 - **Study:** a reader for each grammar point (explanation, formation table, examples with audio and tap-to-reveal English), a vocabulary list, and kanji cards.
 - **Practice:** flashcards in both directions, word quiz, typed answers (romaji turns into kana as you type, via `wanakana`), kanji readings, conjugation drills, grammar cloze, sentence builder, translation, listening (browser ja-JP voice), and a mixed drill.
 - **Review queue:** light spaced repetition with stages from 4 hours to 4 months. A miss comes back at the end of the session and is due for review straight away. If the checker rejects an answer that was actually fine, tap **I was right**.
+- **Pacing:** new cards arrive in textbook order, a grammar point's cards wait until you've opened it under Study, and practice introduces at most 12 new core cards a day (Settings; **Learn more now** lifts it for a session).
 - **Furigana:** *Smart* (the default) hides readings for words whose kanji are all within your WaniKani level (Settings, default 12). Tap any word to see its reading. The level data comes from [kanji-data](https://github.com/davidluzgouveia/kanji-data) and is approximate.
 - **Sync:** progress is stored per user in D1, keyed by the email in the verified Cloudflare Access JWT. It merges card by card, so using two devices never loses answers.
 
@@ -49,11 +50,11 @@ Each lesson is one folder in `src/lessons/`. Any folder with an `index.ts` that 
 
 1. Copy `src/lessons/genki-12/` to `src/lessons/genki-13/`.
 2. Edit the files:
-   - `vocab.ts`: words, each with a stable `id` (progress is stored under it). Mark Useful Expressions sets `extra: true`: they're practiced everywhere except the mixed drill.
+   - `vocab.ts`: words, each with a stable `id` (progress is stored under it). Mark Useful Expressions sets `extra: true`: they're reference material, quizzed for meaning only and never core.
    - `kanji.ts`: the lesson's kanji, readings and example words
    - `grammar.ts`: explanations, examples, exercises and conjugation drills
    - `index.ts`: id `genki-13`, `order: 13`, title, and the words used in conjugation drills
-3. Run `pnpm check:content`, then `pnpm dev` to look it over.
+3. Follow the question-bank rules below, run `pnpm check:content`, then `pnpm dev` to look it over.
 
 Source for 3rd-edition vocabulary lists: `lessons-3rd/lesson-N/vocab-*` in [Hemostatic/genki-study-resources](https://github.com/Hemostatic/genki-study-resources/tree/master/lessons-3rd). Other online Genki lists (jpdb, kakimashou) are often the 2nd edition.
 
@@ -69,7 +70,34 @@ Markup used in the content:
 
 Exercise kinds: `choice` (list the correct option first; options are shuffled), `cloze`, `reorder` (tiles in the correct order, plus optional `extra` distractors and `alt` orders) and `translate` (English → Japanese, with every accepted answer).
 
-Keep ids stable once you've studied a lesson: renaming an id resets that card's progress.
+Keep ids stable once you've studied a lesson: renaming an id resets that card's progress. Example sentences need an `id` too.
+
+### Question-bank rules
+
+Every card should test one decision you could get wrong, and the core should be small enough to finish. `pnpm check:content` enforces the parts marked ✓.
+
+**Tiers.** *Core* cards count toward readiness, mastery and the Review queue, and the mixed drill covers all of them (✓). *Optional* cards (listening, Useful Expressions) keep their own schedule but only come up in their own mode. *Practice* cards (flashcards, the English → Japanese quiz, word listening, example flashcards) are never recorded. Only graded answers move a card.
+
+**Vocabulary.** Each core word has three cards: meaning (multiple choice), production (typed) and reading (typed kana, for words with kanji). No dictation. Add `alt` for other accepted spellings (お腹 for おなか).
+
+**Kanji.** A meaning card per kanji, plus reading cards for two example words (three when the third adds a reading). A word that's already a vocabulary reading card isn't repeated (✓ no duplicate reading targets).
+
+**Grammar exercises**, per point (✓ counts):
+
+| Kind | Role | How many |
+| --- | --- | --- |
+| `cloze` | Form: type the part the point changes | 3–4 |
+| `choice` | Usage: one card per claim the explanation makes (vs. a near miss: ので vs から, たい vs たがっている). `explain` is required and shown after answering. | 2–4 |
+| `translate` | Production: English → Japanese, accepting every natural answer | 3–4 |
+| `reorder` | Builders: a longer sentence from tiles | 2 |
+
+Name the target construction in `en` or `hint` when several answers would be natural (`～ので`), never give the answer away in the prompt, and accept the spellings people really use (方 for ほう, なりません, bare なきゃ, すぎです). Add `requires: ['otherPoint']` when an exercise also leans on another point: it waits until both are opened (✓ ids exist).
+
+**Conjugation drills.** `drill: [{ forms, types, patterns? }]`. Each entry makes one card per conjugation pattern (る-verb, する, 来る, う-verb by ending where the form needs it, い-adjective, いい, な-adjective, noun…), and each time it comes up it shows a different word from `conjWords`. Forms in one entry share a card (すぎる/すぎました). Leave out any type where the answer is just the word plus the label (✓): 行く → 行くんです teaches nothing, 静か → 静かなんです does. Give every pattern several words (✓ warns otherwise), and use `skip` on a word to avoid odd sentences.
+
+**Budget.** At most 420 core cards per lesson, with conjugation at most 25% of them (✓). Lessons 11 and 12 sit around 290.
+
+When you retire or merge cards, add the old keys to `src/lib/migrate.ts` so progress carries over.
 
 **Copyright:** only the vocabulary list and the grammar point names come from Genki. Write every explanation, example and exercise yourself.
 
