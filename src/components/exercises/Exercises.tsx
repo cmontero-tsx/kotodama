@@ -18,7 +18,10 @@ export function PromptView({ prompt, answered }: { prompt: Prompt; answered: boo
   }, [prompt]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="animate-rise text-center">
-      <p className="eyebrow mb-4">{prompt.label}</p>
+      <p className="mb-4 flex flex-wrap items-center justify-center gap-2 font-display text-[1.3rem] font-semibold text-ink-2">
+        {prompt.label}
+        {prompt.target && <span className="rounded-md border border-crimson/40 bg-crimson/10 px-2.5 py-0.5 font-jp text-[1.15rem] text-crimson">{prompt.target}</span>}
+      </p>
       {audioOnly ? (
         <div className="flex items-center justify-center gap-4 py-4">
           <button

@@ -6,6 +6,8 @@ import { hasKanji, modelAnswer, reading, speechText, surface } from './furigana'
 export interface Prompt {
   /** instruction shown above the question */
   label: string
+  /** the thing to produce, set apart from the label (e.g. the target form in a conjugation drill) */
+  target?: string
   ja?: Furi
   en?: string
   /** force furigana on/off (e.g. off when the reading is being tested) */
@@ -235,7 +237,7 @@ function grammarTasks(L: Lesson, g: GrammarPoint, lessonWords: Set<string>) {
             gate: gate(),
             weight: lessonWords.has(surface(w.ja)) ? 2 : 1,
             type: 'input',
-            prompt: { label: `Make it ${FORM_LABELS[form]}`, ja: w.ja, en: w.en, big: true },
+            prompt: { label: 'Make it', target: FORM_LABELS[form], ja: w.ja, en: w.en, big: true },
             answers: [ans],
             explain: FORM_HINTS[form],
             reveal: { ja: modelAnswer(ans) },
